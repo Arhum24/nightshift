@@ -360,6 +360,21 @@ def _find_tailscale_exe() -> Optional[str]:
     return None
 
 
+def _has_other_tailscale_peers() -> bool:
+    """Return True if at least one other device (e.g., phone) is in the same Tailscale tailnet."""
+    ts = _find_tailscale_exe()
+    if not ts:
+        return False
+    try:
+        st = subprocess.run([ts, "status", "--json"], capture_output=True, text=True, timeout=5, check=False)
+        if st.returncode == 0:
+            peers = json.loads(st.stdout).get("Peer") or {}
+            return len(peers) > 0
+    except Exception:
+        pass
+    return False
+
+
 def _tailscale_serve_enable(docker_bind_ip: str, bind_ip: str, port: int) -> Optional[str]:
     """Forward a deployed prototype privately over Tailscale raw TCP (bypasses Windows Firewall & DNS issues)."""
     ts = _find_tailscale_exe()
@@ -730,6 +745,27 @@ def deploy_prototype(req: DeployRequest) -> Dict[str, Any]:
         raw_url = f"http://{docker_bind_ip}:{host_port}"
         ts_tcp_url = _tailscale_serve_enable(docker_bind_ip, bind_ip, host_port) if ts_available else None
         url = ts_tcp_url or f"http://{bind_ip}:{host_port}"
+
+        # If no phone/peer is joined to this tailnet yet, auto-open a 120m expiring Funnel HTTPS link
+        # so the user can still open their freshly built prototype on their phone immediately.
+        funnel_port_used: Optional[int] = None
+        public_url_auto: Optional[str] = None
+        expires_at_auto: Optional[str] = None
+        ttl_auto: Optional[int] = None
+        if ts_available and not _has_other_tailscale_peers():
+            used_fp = {int(e["funnel_port"]) for e in state.values() if e.get("funnel_port")}
+            free_fp = next((fp for fp in _FUNNEL_PORTS if fp not in used_fp), None)
+            if free_fp is not None:
+                try:
+                    public_url_auto = _tailscale_funnel_enable(docker_bind_ip, host_port, free_fp)
+                    if public_url_auto:
+                        funnel_port_used = free_fp
+                        ttl_auto = 120
+                        expires_at_auto = (datetime.now(timezone.utc) + timedelta(minutes=ttl_auto)).isoformat()
+                        url = public_url_auto
+                except Exception:
+                    pass
+
         entry = {
             "project_name": slug,
             "stack": req.stack,
@@ -746,6 +782,11 @@ def deploy_prototype(req: DeployRequest) -> Dict[str, Any]:
             "deployed_at": datetime.now(timezone.utc).isoformat(),
             "status": "running",
         }
+        if funnel_port_used and public_url_auto:
+            entry["funnel_port"] = funnel_port_used
+            entry["public_url"] = public_url_auto
+            entry["ttl_minutes"] = ttl_auto
+            entry["expires_at"] = expires_at_auto
         state[str(host_port)] = entry
         _save_ports_state(state)
 
