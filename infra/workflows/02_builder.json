@@ -37,7 +37,8 @@
         "options": {
           "timeout": 600000
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "20000002-0002-4000-8000-000000000003",
@@ -49,7 +50,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "const trigger = $('When Executed by Another Workflow').first().json || {};\nconst raw = ($input.first().json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nconst cleaned = raw.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim();\nlet spec;\ntry { spec = JSON.parse(cleaned); } catch (e) { throw new Error('qwen3-coder did not return valid JSON: ' + e.message); }\nif (!spec.project_name || !Array.isArray(spec.files) || spec.files.length === 0) {\n  throw new Error('Generated build spec missing project_name or files[]');\n}\nreturn [{\n  json: {\n    chat_id: trigger.chat_id || '',\n    parent_leaf_id: trigger.parent_leaf_id || 'root',\n    request_query: trigger.query || trigger.user_text || '',\n    deploy_payload: {\n      project_name: String(spec.project_name),\n      stack: String(spec.stack || 'python'),\n      dependencies: Array.isArray(spec.dependencies) ? spec.dependencies : [],\n      start_command: spec.start_command ? String(spec.start_command) : null,\n      files: spec.files\n    }\n  }\n}];"
+        "jsCode": "const trigger = $('When Executed by Another Workflow').first().json || {};\nconst llm = $input.first().json || {};\nif (llm.error) {\n  return [{\n    json: {\n      build_error: `qwen3-coder error: ${typeof llm.error === 'string' ? llm.error : (llm.error.message || JSON.stringify(llm.error))}`,\n      chat_id: trigger.chat_id || '',\n      parent_leaf_id: trigger.parent_leaf_id || 'root',\n      request_query: trigger.query || trigger.user_text || '',\n      deploy_payload: null\n    }\n  }];\n}\nconst raw = String(llm?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nconst cleaned = raw.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim();\nlet spec;\ntry {\n  spec = JSON.parse(cleaned);\n} catch (e) {\n  return [{\n    json: {\n      build_error: 'qwen3-coder did not return valid JSON: ' + e.message,\n      chat_id: trigger.chat_id || '',\n      parent_leaf_id: trigger.parent_leaf_id || 'root',\n      request_query: trigger.query || trigger.user_text || '',\n      deploy_payload: null\n    }\n  }];\n}\nif (!spec.project_name || !Array.isArray(spec.files) || spec.files.length === 0) {\n  return [{\n    json: {\n      build_error: 'Generated build spec missing project_name or files[]',\n      chat_id: trigger.chat_id || '',\n      parent_leaf_id: trigger.parent_leaf_id || 'root',\n      request_query: trigger.query || trigger.user_text || '',\n      deploy_payload: null\n    }\n  }];\n}\nreturn [{\n  json: {\n    build_error: '',\n    chat_id: trigger.chat_id || '',\n    parent_leaf_id: trigger.parent_leaf_id || 'root',\n    request_query: trigger.query || trigger.user_text || '',\n    prompt_tokens: Number(llm?.prompt_eval_count || 0),\n    completion_tokens: Number(llm?.eval_count || 0),\n    deploy_payload: {\n      project_name: String(spec.project_name),\n      stack: String(spec.stack || 'python'),\n      dependencies: Array.isArray(spec.dependencies) ? spec.dependencies : [],\n      start_command: spec.start_command ? String(spec.start_command) : null,\n      files: spec.files\n    }\n  }\n}];"
       }
     },
     {
@@ -80,7 +81,8 @@
             }
           ]
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "20000002-0002-4000-8000-000000000005",
@@ -92,7 +94,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "const specCtx = $('Parse Build Spec').first().json;\nconst res = $input.first().json || {};\nconst slug = res.project_name || specCtx.deploy_payload.project_name || 'prototype';\nlet reply, leafSummary, leafType;\nif (res.url) {\n  leafType = 'prototype_deployment';\n  leafSummary = `Deployed ${slug} (${res.stack}) on port ${res.port} at ${res.url} for: ${specCtx.request_query}`;\n  reply = [\n    `Alhamdulillah, **${slug}** is live, jani! MashaAllah, open-source codegen delivered.`,\n    `**URL:** ${res.url}`,\n    `**Stack:** ${res.stack} (\\`${res.image}\\`) | **Port:** \\`${res.port}\\``,\n    `**Files:** ${(res.files_written || []).join(', ')}`,\n    `Done testing? Just send \\`/stop ${slug}\\` and I'll shut it down clean.`\n  ].join('\\n\\n');\n} else {\n  leafType = 'prototype_failed';\n  leafSummary = `Build/deploy failed for ${slug}: ${res.detail || JSON.stringify(res)}`;\n  reply = `Yar, slight plot twist ? Docker acted up on **${slug}**: ${res.detail || JSON.stringify(res)}\\n\\nWant me to retry it with a simpler stack, bhai?`;\n}\nreturn [{\n  json: {\n    chat_id: specCtx.chat_id,\n    parent_leaf_id: specCtx.parent_leaf_id,\n    reply,\n    leaf_payload: {\n      workflow: 'builder', branch: 'root/builder/' + slug, leaf_type: leafType,\n      parent_id: specCtx.parent_leaf_id || 'root', chat_id: specCtx.chat_id,\n      title: `Builder: ${slug}`, summary: leafSummary,\n      data: { project_name: slug, stack: res.stack || specCtx.deploy_payload.stack, url: res.url || '', port: res.port || null, container_name: res.container_name || '', files_written: res.files_written || [] }\n    }\n  }\n}];"
+        "jsCode": "const specCtx = $('Parse Build Spec').first().json || {};\nconst res = $input.first().json || {};\nconst slug = res.project_name || specCtx.deploy_payload?.project_name || 'prototype';\nlet reply, leafSummary, leafType;\nif (specCtx.build_error) {\n  leafType = 'prototype_failed';\n  leafSummary = `Codegen failed: ${specCtx.build_error}`;\n  reply = `Yar, slight plot twist - **Builder** hit a snag generating the code:\\n\\n${specCtx.build_error}\\n\\nTry simplifying the request or send \\`/build ...\\` again, bhai!`;\n} else if (res.url) {\n  leafType = 'prototype_deployment';\n  leafSummary = `Deployed ${slug} (${res.stack}) on port ${res.port} at ${res.url} for: ${specCtx.request_query}`;\n  reply = [\n    `Alhamdulillah, your background build **${slug}** is officially live, jani!`,\n    `**Private Tailscale Link:**\\n${res.url}`,\n    `**Stack:** ${res.stack} (\\`${res.image}\\`) | **Port:** \\`${res.port}\\``,\n    `**Files:** ${(res.files_written || []).join(', ')}`,\n    `- Want to show family/friends? Send \\`/share ${slug}\\`\\n- Done testing? Send \\`/stop ${slug}\\``\n  ].join('\\n\\n');\n} else {\n  leafType = 'prototype_failed';\n  leafSummary = `Build/deploy failed for ${slug}: ${res.detail || JSON.stringify(res)}`;\n  reply = `Yar, slight plot twist - Docker acted up on **${slug}**: ${res.detail || JSON.stringify(res)}\\n\\nWant me to retry it with a simpler stack, bhai?`;\n}\n\nlet html = reply.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nhtml = html.replace(/\\*\\*([^*\\n]+)\\*\\*/g, '<b>$1</b>').replace(/`([^`\\n]+)`/g, '<code>$1</code>');\n\nreturn [{\n  json: {\n    chat_id: specCtx.chat_id,\n    parent_leaf_id: specCtx.parent_leaf_id,\n    reply,\n    reply_html: html,\n    leaf_payload: {\n      workflow: 'builder', branch: 'root/builder/' + slug, leaf_type: leafType,\n      parent_id: specCtx.parent_leaf_id || 'root', chat_id: specCtx.chat_id,\n      title: `Builder: ${slug}`, summary: leafSummary,\n      data: { project_name: slug, stack: res.stack || specCtx.deploy_payload?.stack || '', url: res.url || '', port: res.port || null, container_name: res.container_name || '', files_written: res.files_written || [] }\n    }\n  }\n}];"
       }
     },
     {
@@ -135,6 +137,62 @@
       ],
       "parameters": {
         "jsCode": "const prev = $('Prepare Builder Leaf & Reply').first().json;\nconst leaf = $input.first().json || {};\nreturn [{ json: { chat_id: prev.chat_id, leaf_id: leaf.leaf_id || '', reply: prev.reply } }];"
+      }
+    },
+    {
+      "id": "20000002-0002-4000-8000-000000000008",
+      "name": "Has Chat ID?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1960,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "has-cid",
+              "leftValue": "={{ Boolean($('Prepare Builder Leaf & Reply').first().json.chat_id) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "20000002-0002-4000-8000-000000000009",
+      "name": "Send Async Builder Telegram Ping",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        220
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "<YOUR_TELEGRAM_CRED_ID>",
+          "name": "Telegram account"
+        }
+      },
+      "parameters": {
+        "chatId": "={{ $('Prepare Builder Leaf & Reply').first().json.chat_id }}",
+        "text": "={{ $('Prepare Builder Leaf & Reply').first().json.reply_html }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
       }
     }
   ],
@@ -203,6 +261,29 @@
             "index": 0
           }
         ]
+      ]
+    },
+    "Return Builder Result": {
+      "main": [
+        [
+          {
+            "node": "Has Chat ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Chat ID?": {
+      "main": [
+        [
+          {
+            "node": "Send Async Builder Telegram Ping",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     }
   },

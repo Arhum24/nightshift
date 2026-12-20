@@ -123,7 +123,7 @@
         "url": "http://host.docker.internal:11434/api/chat",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:9b', stream: false, think: false, format: 'json', options: { temperature: 0.1, repeat_penalty: 1.15, num_predict: 256 }, messages: [ { role: 'system', content: 'You are the fast NightShift Intent Router. Classify the user message into exactly ONE route and return compact JSON with keys: route, query, url, target. Allowed route values: \"chat\" (answering questions using existing RSS/Scholar/Scraper memory, brainstorming, discussing ideas, casual chat), \"web\" (live internet / current news / asking Gemini), \"builder\" (build and deploy a web prototype app), \"scholar\" (run a NEW OpenAlex academic paper search), \"scraper\" (scrape a specific web URL), \"rss\" (run a NEW full RSS Flywheel scan right now), \"rss_only\" (run a NEW quick RSS headlines scan right now), \"linkedin_draft\" (draft or revise a LinkedIn post), \"linkedin_publish\" (ONLY explicit confirmation to publish a pending LinkedIn draft), \"health\" (system health check), \"list\" (list running prototypes), \"share\" (open public link for a prototype), \"unshare\" (close public link), \"stop\" (stop a prototype), \"improve\" (modify Ustaad config or workflows), \"rollback\" (undo last self-improvement). IMPORTANT: If the user is asking a question ABOUT what is ALREADY in the RSS feeds or past research (e.g. brainstorming product ideas from RSS), choose \"chat\" so the Qdrant RAG Agent answers from memory! If explicit_route is non-empty, keep that route. Return ONLY compact valid JSON.' }, { role: 'user', content: JSON.stringify({ explicit_route: $('Normalize Unified Input').item.json.explicit_route, input_modality: $('Normalize Unified Input').item.json.message_type, user_text: $('Normalize Unified Input').item.json.user_text.slice(0, 1200), detected_url: $('Normalize Unified Input').item.json.url, has_active_prototypes: Array.isArray($json.active_prototypes) && $json.active_prototypes.length > 0 }) } ] }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:9b', stream: false, think: false, format: 'json', options: { temperature: 0.1, repeat_penalty: 1.15, num_predict: 256 }, messages: [ { role: 'system', content: 'You are the fast NightShift Intent Router. Classify the user message into exactly ONE route and return compact JSON with keys: route, query, url, target. Allowed route values: \"chat\" (answering questions from memory, brainstorming, casual chat), \"web\" (live internet / current news / Gemini), \"builder\" (ONLY when the user explicitly asks to build/code/create a running software app or prototype), \"scholar\" (NEW OpenAlex academic paper search), \"scraper\" (scrape a specific web URL), \"audit\" (inspect a website URL tech stack & how to replicate it), \"rss\" (run NEW full RSS Flywheel), \"rss_only\" (run NEW quick RSS headlines), \"linkedin_draft\" (drafting OR revising/adding details/edits to a LinkedIn post), \"linkedin_publish\" (ONLY explicit approval like \"confirm\", \"approve\", \"post it\" to publish a pending LinkedIn draft), \"health\" (system health check), \"list\" (list running prototypes), \"share\" (ONLY when has_active_prototypes is true AND user asks for a public link to a running prototype), \"unshare\" (ONLY when has_active_prototypes is true AND user asks to close a public prototype link), \"stop\" (ONLY when has_active_prototypes is true AND user asks to stop a prototype), \"improve\" (modify Ustaad config or n8n workflows), \"rollback\" (undo last self-improvement), \"help\" (show command list). CRITICAL RULES: 1) If has_pending_linkedin_draft is true and the user gives extra talking points, edits, GitHub repo mentions, or feedback for their post, ALWAYS choose \"linkedin_draft\"! 2) NEVER choose \"share\", \"unshare\", or \"stop\" if has_active_prototypes is false! 3) If explicit_route is non-empty, keep that route. Return ONLY compact valid JSON.' }, { role: 'user', content: JSON.stringify({ explicit_route: $('Normalize Unified Input').item.json.explicit_route, input_modality: $('Normalize Unified Input').item.json.message_type, user_text: $('Normalize Unified Input').item.json.user_text.slice(0, 1200), detected_url: $('Normalize Unified Input').item.json.url, has_active_prototypes: Array.isArray($json.active_prototypes) && $json.active_prototypes.length > 0, active_prototype_names: ($json.active_prototypes || []).map(p => p.project_name), has_pending_linkedin_draft: ($json.recent_leaves || []).slice(-5).some(l => l.leaf_type === 'linkedin_draft'), last_two_workflows: ($json.recent_leaves || []).slice(-2).map(l => ({ wf: l.workflow, type: l.leaf_type, title: l.title })) }) } ] }) }}",
         "options": {
           "timeout": 240000
         }
@@ -596,9 +596,10 @@
           "mode": "id"
         },
         "options": {
-          "waitForSubWorkflow": true
+          "waitForSubWorkflow": false
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000007",
@@ -619,7 +620,8 @@
         "options": {
           "waitForSubWorkflow": true
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000008",
@@ -640,7 +642,8 @@
         "options": {
           "waitForSubWorkflow": true
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000009",
@@ -666,7 +669,8 @@
             }
           ]
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000010",
@@ -709,7 +713,8 @@
             }
           ]
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000012",
@@ -864,7 +869,8 @@
         "options": {
           "waitForSubWorkflow": true
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000024",
@@ -1001,7 +1007,8 @@
         "options": {
           "waitForSubWorkflow": true
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000030",
@@ -1346,7 +1353,8 @@
         "options": {
           "waitForSubWorkflow": true
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000046",
@@ -1367,7 +1375,8 @@
         "options": {
           "waitForSubWorkflow": true
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000047",
@@ -1397,7 +1406,8 @@
             }
           ]
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000048",
@@ -1440,7 +1450,8 @@
             }
           ]
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000050",
@@ -1510,7 +1521,8 @@
           "timeout": 20000,
           "ignoreResponseCode": true
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "10000001-0001-4000-8000-000000000053",
@@ -1557,6 +1569,20 @@
         "options": {
           "waitForSubWorkflow": true
         }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000056",
+      "name": "Format Async Builder Ack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4460,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst reply = [\n  `Bismillah, **Builder** (\\`qwen3-coder:30b\\`) is cooking up your prototype in the background, jani!`,\n  `No need to wait here - feel free to keep chatting. I'll ping you right in this Telegram chat as soon as your app is deployed and ready (usually 1-3 minutes).`\n].join('\\n\\n');\nreturn [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply } }];"
       }
     }
   ],
@@ -1929,7 +1955,7 @@
       "main": [
         [
           {
-            "node": "Capture Reply Payload",
+            "node": "Format Async Builder Ack",
             "type": "main",
             "index": 0
           }
@@ -2267,6 +2293,17 @@
       ]
     },
     "Run Site Audit Workflow": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Async Builder Ack": {
       "main": [
         [
           {
