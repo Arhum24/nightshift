@@ -1,0 +1,306 @@
+{
+  "id": "NS124Schol000003",
+  "name": "NightShift - 03 Scholar (OpenAlex + qwen3.8)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "30000003-0003-4000-8000-000000000001",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        180,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000002",
+      "name": "Prepare OpenAlex Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst query = String(input.query || input.user_text || '').trim();\nreturn [{ json: { chat_id: input.chat_id || '', parent_leaf_id: input.parent_leaf_id || 'root', search_query: query || 'large language model agents' } }];"
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000003",
+      "name": "Search OpenAlex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.openalex.org/works",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "search",
+              "value": "={{ $json.search_query }}"
+            },
+            {
+              "name": "per-page",
+              "value": "15"
+            },
+            {
+              "name": "sort",
+              "value": "cited_by_count:desc"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "NightShift-Scholar/1.0"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000004",
+      "name": "Extract Paper Abstracts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const q = $('Prepare OpenAlex Query').first().json;\nconst works = $input.first().json?.results || [];\nfunction rebuildAbstract(inv) {\n  if (!inv || typeof inv !== 'object') return 'No abstract available.';\n  const words = [];\n  for (const [w, posList] of Object.entries(inv)) {\n    for (const pos of posList) words[pos] = w;\n  }\n  return words.filter(Boolean).join(' ').slice(0, 1800);\n}\nconst papers = works.map((w, idx) => ({\n  rank: idx + 1,\n  title: w.display_name || w.title || 'Untitled',\n  year: w.publication_year || 'n/a',\n  citations: w.cited_by_count ?? 0,\n  authors: (w.authorships || []).slice(0, 4).map(a => a?.author?.display_name).filter(Boolean).join(', ') || 'Unknown',\n  url: w.doi || w.primary_location?.landing_page_url || w.id || '',\n  abstract: rebuildAbstract(w.abstract_inverted_index)\n}));\nreturn [{\n  json: {\n    chat_id: q.chat_id,\n    parent_leaf_id: q.parent_leaf_id,\n    search_query: q.search_query,\n    paper_count: papers.length,\n    papers_compact: papers.map(p => ({ title: p.title, year: p.year, citations: p.citations, url: p.url })),\n    papers_context: JSON.stringify(papers, null, 2)\n  }\n}];"
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000005",
+      "name": "Synthesize Papers (qwen3.8:27b)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.8:27b', stream: false, think: false, messages: [ { role: 'system', content: 'You are Ustaad (Bhai) running the Scholar module - high-energy Pakistani Muslim brother vibe (Salam, jani, Alhamdulillah, MashaAllah, keep banter punchy 1 sentence max) + clear simple technical English. All 15 papers are being indexed into Qdrant long-term memory. Give a clean, phone-friendly brief (under 3000 chars) with **bold** section headings, blank lines between sections, 3-4 key takeaways, and the top 5 standout papers with title, year, citations, 1-sentence takeaway, and URL.' }, { role: 'user', content: 'Research query: ' + $json.search_query + '\\n\\nPapers (' + $json.paper_count + '):\\n' + $json.papers_context.slice(0, 18000) } ] }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000006",
+      "name": "Prepare Scholar Leaf & Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Extract Paper Abstracts').first().json;\nconst raw = ($input.first().json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nconst reply = raw || `Yar, slight snag - I could not synthesize papers for: ${ctx.search_query}`;\nconst topicSlug = ctx.search_query.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'research';\nreturn [{\n  json: {\n    chat_id: ctx.chat_id,\n    search_query: ctx.search_query,\n    reply,\n    leaf_payload: {\n      workflow: 'scholar',\n      branch: 'root/scholar/' + topicSlug,\n      leaf_type: 'research_brief',\n      parent_id: ctx.parent_leaf_id || 'root',\n      chat_id: ctx.chat_id,\n      title: `Scholar: ${ctx.search_query}`,\n      summary: reply.slice(0, 800),\n      data: { search_query: ctx.search_query, paper_count: ctx.paper_count, papers: ctx.papers_compact }\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000007",
+      "name": "Record Scholar Leaf",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/memory/leaf",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.leaf_payload) }}",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000008",
+      "name": "Return Scholar Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const prep = $('Prepare Qdrant Ingest').first().json;\nreturn [{\n  json: {\n    chat_id: prep._chat_id,\n    search_query: prep._search_query,\n    leaf_id: prep._leaf_id,\n    reply: prep._reply\n  }\n}];"
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000009",
+      "name": "Prepare Qdrant Ingest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Prepare Scholar Leaf & Reply').first().json;\nconst absCtx = $('Extract Paper Abstracts').first().json;\nconst leaf = $input.first().json || {};\nconst firstUrl = (prev.leaf_payload?.data?.papers || [])[0]?.url || '';\nreturn [{\n  json: {\n    source_agent: 'scholar',\n    title: `Scholar (${absCtx.paper_count} papers): ${prev.search_query}`,\n    url: firstUrl,\n    content: prev.reply + '\\n\\n=== Full OpenAlex Paper Abstracts ===\\n' + String(absCtx.papers_context || ''),\n    tags: ['scholar', 'papers', prev.search_query],\n    _chat_id: prev.chat_id,\n    _search_query: prev.search_query,\n    _leaf_id: leaf.leaf_id || '',\n    _reply: prev.reply\n  }\n}];"
+      }
+    },
+    {
+      "id": "30000003-0003-4000-8000-000000000010",
+      "name": "Ingest Scholar to Qdrant",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2160,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124MemI0000007",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare OpenAlex Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare OpenAlex Query": {
+      "main": [
+        [
+          {
+            "node": "Search OpenAlex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search OpenAlex": {
+      "main": [
+        [
+          {
+            "node": "Extract Paper Abstracts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Paper Abstracts": {
+      "main": [
+        [
+          {
+            "node": "Synthesize Papers (qwen3.8:27b)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthesize Papers (qwen3.8:27b)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Scholar Leaf & Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Scholar Leaf & Reply": {
+      "main": [
+        [
+          {
+            "node": "Record Scholar Leaf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Scholar Leaf": {
+      "main": [
+        [
+          {
+            "node": "Prepare Qdrant Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Qdrant Ingest": {
+      "main": [
+        [
+          {
+            "node": "Ingest Scholar to Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest Scholar to Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Return Scholar Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {},
+  "tags": []
+}

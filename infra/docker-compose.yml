@@ -1,0 +1,49 @@
+services:
+  nightshift_n8n:
+    container_name: nightshift_n8n
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - ./n8n_data:/home/node/.n8n
+      - ../research:/data/research
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - N8N_TIMEOUT_IN_SECONDS=1800
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=false
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_PRUNE_MAX_COUNT=500
+    env_file:
+      - ${SECRETS_ENV_FILE:-../../secrets.env}
+
+  nightshift_crawl4ai:
+    container_name: nightshift_crawl4ai
+    image: unclecode/crawl4ai:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11235:11235"
+    shm_size: 1g
+    env_file:
+      - ${SECRETS_ENV_FILE:-../../secrets.env}
+
+  qdrant:
+    container_name: nightshift_qdrant
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - ./qdrant_storage:/qdrant/storage
+
+  speaches:
+    container_name: nightshift_speaches
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - ./speaches_cache:/home/ubuntu/.cache/huggingface/hub

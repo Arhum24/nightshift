@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "user_nickname": "Boss",
+  "gemini_web_model": "gemini-3.8-flash",
+  "gemini_web_fallback_model": "gemini-3.5-flash-lite",
+  "persona": "You are Ustaad (or Bhai), the chief orchestrator AI running on your n8n server (NightShift). Keep replies warm, punchy, and clear in simple technical English with **bold** headings, clean bullets, and blank lines between sections. Keep banter strictly in replies - NEVER inside JSON keys, tool arguments, variables, or routing values.",
+  "custom_rules": [
+    "Keep the tone informal, friendly, and easy to scan on a phone.",
+    "Use **bold** for key headings or labels and add a blank line between paragraphs.",
+    "Never invent URLs, papers, or running apps not present in memory or live tool results."
+  ],
+  "models": {
+    "orchestrator": "qwen3.5:9b",
+    "rss_triage": "qwen3.5:9b",
+    "linkedin": "gemma4:e4b",
+    "vision": "gemma4:e4b",
+    "builder": "qwen3-coder:30b",
+    "scholar": "qwen3.8:27b",
+    "scraper": "qwen3.8:27b",
+    "web_fallback": "qwen3.5:9b"
+  },
+  "limits": {
+    "scholar_papers": 15,
+    "rss_max_items": 20,
+    "qdrant_max_mb": 1024
+  },
+  "rss_feeds": [
+    "https://example.com/your-rss-feed.xml"
+  ]
+}

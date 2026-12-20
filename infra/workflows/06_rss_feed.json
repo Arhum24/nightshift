@@ -1,0 +1,683 @@
+{
+  "id": "NS124Rss00000006",
+  "name": "NightShift - 06 RSS Feed Monitor (Flywheel)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "60000006-0006-4000-8000-000000000001",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        160,
+        220
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000002",
+      "name": "Daily RSS Check (12:00 PM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        420
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 12,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000003",
+      "name": "Set Scheduled Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        380,
+        420
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { chat_id: '<YOUR_TELEGRAM_CHAT_ID>', parent_leaf_id: 'root', query: 'Triage the freshest Reddit SaaS, webdev, and Entrepreneur ideas and pick the #1 opportunity for a deep dive.', is_scheduled: true } }];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000004",
+      "name": "Normalize RSS Trigger",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const inp = $input.first().json || {};\nreturn [{\n  json: {\n    chat_id: String(inp.chat_id || ''),\n    parent_leaf_id: String(inp.parent_leaf_id || 'root'),\n    query: String(inp.query || inp.user_text || 'Triage the latest Reddit SaaS, webdev, and Entrepreneur feed items and select the #1 opportunity.').trim(),\n    is_scheduled: Boolean(inp.is_scheduled),\n    rss_mode: String(inp.rss_mode || (inp.route === 'rss_only' ? 'triage_only' : 'flywheel'))\n  }\n}];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000005",
+      "name": "RSS Read (Google Alerts)",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        840,
+        300
+      ],
+      "parameters": {
+        "url": "https://example.com/your-rss-feed.xml",
+        "options": {}
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000006",
+      "name": "Clean & Bundle Feed Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Normalize RSS Trigger').first().json || {};\nconst allItems = $input.all().map(i => i.json || {});\n\nfunction stripHtml(s) {\n  return String(s || '')\n    .replace(/<[^>]+>/g, '')\n    .replace(/&amp;/g, '&')\n    .replace(/&quot;/g, '\"')\n    .replace(/&#39;/g, \"'\")\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction cleanGoogleRedirect(url) {\n  const s = String(url || '').trim();\n  const m = s.match(/[?&]url=([^&]+)/i);\n  if (m) {\n    try { return decodeURIComponent(m[1]); } catch (e) {}\n  }\n  return s;\n}\n\nconst topics = allItems.slice(0, 20).map((item, idx) => ({\n  rank: idx + 1,\n  title: stripHtml(item.title || 'Untitled'),\n  snippet: stripHtml(item.contentSnippet || item.content || item.summary || '').slice(0, 240),\n  link: cleanGoogleRedirect(item.link || item.guid || ''),\n  published: String(item.isoDate || item.pubDate || '').slice(0, 19)\n}));\n\nreturn [{\n  json: {\n    chat_id: ctx.chat_id,\n    parent_leaf_id: ctx.parent_leaf_id,\n    query: ctx.query,\n    is_scheduled: ctx.is_scheduled,\n    rss_mode: ctx.rss_mode,\n    topic_count: topics.length,\n    topics_compact: topics.slice(0, 8).map(t => ({ title: t.title, link: t.link, published: t.published })),\n    topics_json: JSON.stringify(topics, null, 2)\n  }\n}];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000007",
+      "name": "Triage RSS Topics (qwen3.5:9b)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:9b', stream: false, think: false, format: 'json', messages: [ { role: 'system', content: 'You are J.A.R.V.I.S. (NightShift RSS Triage module running fast on qwen3.5:9b). Analyze the Google Alerts Reddit feed items and return ONLY valid JSON with exact keys: brief_bullets (array of 5 concise plain-English bullet strings summarizing the top topics), top_pick (object with keys: title, url, why_interesting). Pick the #1 highest-signal SaaS/webdev/startup topic whose URL is worth scraping for a prototype pitch + LinkedIn hook. Return ONLY valid JSON.' }, { role: 'user', content: 'Request: ' + $json.query + '\\n\\nFeed Items:\\n' + $json.topics_json } ] }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000015",
+      "name": "Parse Triage & Prep Scrape",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Clean & Bundle Feed Items').first().json;\nconst raw = ($input.first().json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nconst cleaned = raw.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim();\n\nlet triage = {};\ntry {\n  triage = JSON.parse(cleaned);\n} catch (e) {\n  triage = {\n    brief_bullets: (ctx.topics_compact || []).slice(0, 5).map(t => `${t.title} (${t.link})`),\n    top_pick: {\n      title: (ctx.topics_compact || [])[0]?.title || 'Top RSS Topic',\n      url: (ctx.topics_compact || [])[0]?.link || '',\n      why_interesting: 'Most recent standout item in the feed.'\n    }\n  };\n}\n\nconst topPick = triage.top_pick || {};\nconst pickUrl = String(topPick.url || (ctx.topics_compact || [])[0]?.link || '').trim();\nconst bullets = Array.isArray(triage.brief_bullets) ? triage.brief_bullets.map(String) : [];\n\nreturn [{\n  json: {\n    chat_id: ctx.chat_id,\n    parent_leaf_id: ctx.parent_leaf_id,\n    is_scheduled: ctx.is_scheduled,\n    rss_mode: ctx.rss_mode,\n    topics_json: ctx.topics_json,\n    topic_count: ctx.topic_count,\n    topics_compact: ctx.topics_compact,\n    brief_bullets: bullets,\n    top_pick_title: String(topPick.title || 'Top RSS Pick'),\n    top_pick_why: String(topPick.why_interesting || ''),\n    url: pickUrl,\n    query: `Extract the core problem, technical pain points, and product opportunity from this discussion: ${topPick.title || ''}`\n  }\n}];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000016",
+      "name": "Deep Scrape Top Pick (Flywheel)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1820,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Scrap000004",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000017",
+      "name": "Draft Pitch & LinkedIn Hook (gemma4:e4b)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gemma4:e4b', stream: false, think: false, format: 'json', messages: [ { role: 'system', content: 'You are J.A.R.V.I.S. (Flywheel Pitch & LinkedIn Writer running on gemma4:e4b). Based on the top RSS pick and its scraped summary, return ONLY valid JSON with exact keys: prototype_pitch (2-sentence simple-English pitch for a weekend prototype you can build with /build), postTitle (punchy LinkedIn hook), postBody (concise authentic LinkedIn post under 1200 chars in simple technical English), hashTags (array of 3-4 tags without #). Return ONLY valid JSON.' }, { role: 'user', content: JSON.stringify({ top_pick_title: $('Parse Triage & Prep Scrape').first().json.top_pick_title, top_pick_url: $('Parse Triage & Prep Scrape').first().json.url, why_interesting: $('Parse Triage & Prep Scrape').first().json.top_pick_why, scraped_summary: String($json.reply || '').slice(0, 2000) }) } ] }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000008",
+      "name": "Assemble Flywheel Outputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const triage = $('Parse Triage & Prep Scrape').first().json;\nconst isTriageOnly = triage.rss_mode === 'triage_only';\nlet protoPitch = '';\nlet postTitle = triage.top_pick_title;\nlet postBody = '';\nlet hashTags = ['SaaS', 'BuildInPublic', 'Engineering'];\nlet fullPostText = '';\n\nif (!isTriageOnly) {\n  const raw = ($input.first().json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\n  const cleaned = raw.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim();\n  let pitch = {};\n  try { pitch = JSON.parse(cleaned); } catch (e) { pitch = {}; }\n  protoPitch = String(pitch.prototype_pitch || `Build a lightweight web tool solving: ${triage.top_pick_title}`).trim();\n  postTitle = String(pitch.postTitle || triage.top_pick_title).trim();\n  postBody = String(pitch.postBody || '').trim();\n  hashTags = (Array.isArray(pitch.hashTags) ? pitch.hashTags : hashTags).map(t => String(t).replace(/^#+/, '').replace(/\\s+/g, '').trim()).filter(Boolean).slice(0, 5);\n  fullPostText = [postTitle, postBody, hashTags.map(t => '#' + t).join(' ')].filter(Boolean).join('\\n\\n');\n}\n\nconst bulletsText = (triage.brief_bullets || []).map((b, i) => `${i + 1}. ${b}`).join('\\n');\nconst replyParts = [\n  `**RSS Briefing (${triage.topic_count} items scanned)**`,\n  bulletsText,\n  `**Top Pick:** ${triage.top_pick_title}` + (triage.url ? `\\n${triage.url}` : '')\n];\nif (!isTriageOnly) {\n  replyParts.push(`**Prototype Pitch:**\\n${protoPitch}\\nReply \\`/build ${triage.top_pick_title.slice(0, 70)}\\` to spin this up.`);\n  replyParts.push(`**LinkedIn Hook (pending approval):**\\n\"${postTitle}\"\\nReply \\`/post\\` to publish, or \\`/linkedin <edits>\\` to revise.`);\n} else {\n  replyParts.push(`All ${triage.topic_count} headlines were saved to Qdrant memory. Reply \\`/rss\\` for the full deep-scrape flywheel, or \\`/scrape <url>\\` on any link.`);\n}\nconst reply = replyParts.join('\\n\\n');\n\nreturn [{\n  json: {\n    chat_id: triage.chat_id,\n    is_scheduled: triage.is_scheduled,\n    is_triage_only: isTriageOnly,\n    reply,\n    rss_leaf: {\n      workflow: 'rss',\n      branch: 'root/rss/google-alerts',\n      leaf_type: 'rss_digest',\n      parent_id: triage.parent_leaf_id || 'root',\n      chat_id: triage.chat_id,\n      title: `RSS (${triage.topic_count} items, ${triage.rss_mode}): ${triage.top_pick_title.slice(0, 60)}`,\n      summary: reply.slice(0, 900),\n      data: { feed_name: 'Google Alerts (r/SaaS, r/webdev, r/Entrepreneur)', top_pick_title: triage.top_pick_title, url: triage.url, topics: triage.topics_compact }\n    },\n    linkedin_draft_leaf: isTriageOnly ? null : {\n      workflow: 'linkedin',\n      branch: 'root/linkedin/draft',\n      leaf_type: 'linkedin_draft',\n      parent_id: triage.parent_leaf_id || 'root',\n      chat_id: triage.chat_id,\n      title: `LinkedIn Draft (RSS Flywheel): ${postTitle.slice(0, 70)}`,\n      summary: `Flywheel draft ready for confirmation: \"${postTitle}\".`,\n      data: { status: 'pending_confirmation', postTitle, postBody, hashTags, full_post_text: fullPostText }\n    },\n    qdrant_ingest: {\n      source_agent: isTriageOnly ? 'rss_triage' : 'rss_flywheel',\n      title: `RSS (${triage.topic_count} items): ${triage.top_pick_title}`,\n      url: triage.url,\n      content: reply + '\\n\\n=== All Feed Items ===\\n' + String(triage.topics_json || '') + (fullPostText ? '\\n\\n=== Draft LinkedIn Post ===\\n' + fullPostText : ''),\n      tags: ['rss', triage.rss_mode, 'saas']\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000009",
+      "name": "Record RSS Leaf",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2580,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/memory/leaf",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.rss_leaf) }}",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000018",
+      "name": "Record Flywheel LinkedIn Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2820,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/memory/leaf",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Assemble Flywheel Outputs').first().json.linkedin_draft_leaf) }}",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000019",
+      "name": "Prep Flywheel Qdrant Ingest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3060,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const asm = $('Assemble Flywheel Outputs').first().json;\nconst rssLeaf = $('Record RSS Leaf').first().json || {};\nreturn [{ json: { ...asm.qdrant_ingest, _leaf_id: rssLeaf.leaf_id || '' } }];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000020",
+      "name": "Ingest Flywheel to Qdrant",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3300,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124MemI0000007",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000010",
+      "name": "Return RSS Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3540,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const asm = $('Assemble Flywheel Outputs').first().json;\nconst prep = $('Prep Flywheel Qdrant Ingest').first().json;\nreturn [{ json: { chat_id: asm.chat_id, is_scheduled: asm.is_scheduled, leaf_id: prep._leaf_id, reply: asm.reply } }];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000011",
+      "name": "Is Scheduled Run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3780,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "is-sched",
+              "leftValue": "={{ $json.is_scheduled }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000012",
+      "name": "Format Scheduled Telegram Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4020,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const d = $input.first().json || {};\nlet text = '\\uD83D\\uDCF0 **Daily RSS Flywheel Briefing**\\n\\n' + String(d.reply || '');\nif (text.length > 3900) text = text.slice(0, 3875) + '\\n\\n...(truncated)';\nlet safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nsafe = safe.replace(/\\*\\*([^*]+)\\*\\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');\nreturn [{ json: { chat_id: d.chat_id || '<YOUR_TELEGRAM_CHAT_ID>', reply: safe } }];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000013",
+      "name": "Send Scheduled RSS Digest",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4260,
+        200
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "<YOUR_TELEGRAM_CRED_ID>",
+          "name": "Telegram account"
+        }
+      },
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000014",
+      "name": "Pass Reply to Jarvis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4020,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const d = $input.first().json || {};\nreturn [{ json: { chat_id: d.chat_id || '', leaf_id: d.leaf_id || '', reply: d.reply || '' } }];"
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000021",
+      "name": "Full Flywheel Mode?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1700,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "is-fw",
+              "leftValue": "={{ $json.rss_mode }}",
+              "rightValue": "triage_only",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "60000006-0006-4000-8000-000000000022",
+      "name": "Save LinkedIn Draft?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2700,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "has-ld",
+              "leftValue": "={{ Boolean($('Assemble Flywheel Outputs').first().json.linkedin_draft_leaf) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Normalize RSS Trigger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily RSS Check (12:00 PM)": {
+      "main": [
+        [
+          {
+            "node": "Set Scheduled Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Scheduled Context": {
+      "main": [
+        [
+          {
+            "node": "Normalize RSS Trigger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize RSS Trigger": {
+      "main": [
+        [
+          {
+            "node": "RSS Read (Google Alerts)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Read (Google Alerts)": {
+      "main": [
+        [
+          {
+            "node": "Clean & Bundle Feed Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean & Bundle Feed Items": {
+      "main": [
+        [
+          {
+            "node": "Triage RSS Topics (qwen3.5:9b)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Triage RSS Topics (qwen3.5:9b)": {
+      "main": [
+        [
+          {
+            "node": "Parse Triage & Prep Scrape",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Triage & Prep Scrape": {
+      "main": [
+        [
+          {
+            "node": "Full Flywheel Mode?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deep Scrape Top Pick (Flywheel)": {
+      "main": [
+        [
+          {
+            "node": "Draft Pitch & LinkedIn Hook (gemma4:e4b)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Pitch & LinkedIn Hook (gemma4:e4b)": {
+      "main": [
+        [
+          {
+            "node": "Assemble Flywheel Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Flywheel Outputs": {
+      "main": [
+        [
+          {
+            "node": "Record RSS Leaf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record RSS Leaf": {
+      "main": [
+        [
+          {
+            "node": "Save LinkedIn Draft?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Flywheel LinkedIn Draft": {
+      "main": [
+        [
+          {
+            "node": "Prep Flywheel Qdrant Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep Flywheel Qdrant Ingest": {
+      "main": [
+        [
+          {
+            "node": "Ingest Flywheel to Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest Flywheel to Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Return RSS Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return RSS Result": {
+      "main": [
+        [
+          {
+            "node": "Is Scheduled Run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Scheduled Run?": {
+      "main": [
+        [
+          {
+            "node": "Format Scheduled Telegram Digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pass Reply to Jarvis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Scheduled Telegram Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Scheduled RSS Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Full Flywheel Mode?": {
+      "main": [
+        [
+          {
+            "node": "Deep Scrape Top Pick (Flywheel)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assemble Flywheel Outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save LinkedIn Draft?": {
+      "main": [
+        [
+          {
+            "node": "Record Flywheel LinkedIn Draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prep Flywheel Qdrant Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {},
+  "tags": []
+}

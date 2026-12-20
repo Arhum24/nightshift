@@ -1,0 +1,2223 @@
+{
+  "id": "NS124Orch0000001",
+  "name": "NightShift - 01 Orchestrator (Ustaad)",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "10000001-0001-4000-8000-000000000001",
+      "name": "Poll Telegram (Every 5s)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        340
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000015",
+      "name": "Fetch Telegram Updates (Local)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        340
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:9000/telegram/poll",
+        "options": {
+          "timeout": 20000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000002",
+      "name": "Unpack New Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const payload = $input.first().json || {};\nconst messages = Array.isArray(payload.messages) ? payload.messages : [];\nif (messages.length === 0) return [];\nreturn messages.map((m) => ({\n  json: {\n    update_id: m.update_id,\n    chat_id: String(m.chat_id || ''),\n    username: String(m.username || 'sir'),\n    message_type: String(m.message_type || 'text'),\n    raw_text: String(m.text || '').trim(),\n    voice_file_id: String(m.voice_file_id || ''),\n    voice_duration: Number(m.voice_duration || 0),\n    photo_file_id: String(m.photo_file_id || '')\n  }\n}));"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000016",
+      "name": "Load Shared Memory",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        340
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:9000/memory/context",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "chat_id",
+              "value": "={{ $json.chat_id }}"
+            },
+            {
+              "name": "query",
+              "value": "={{ $json.query.slice(0, 400) }}"
+            },
+            {
+              "name": "limit",
+              "value": "15"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000003",
+      "name": "Jarvis Router (qwen3.5:9b)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        340
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:9b', stream: false, think: false, format: 'json', options: { temperature: 0.1, repeat_penalty: 1.15, num_predict: 256 }, messages: [ { role: 'system', content: 'You are the fast NightShift Intent Router. Classify the user message into exactly ONE route and return compact JSON with keys: route, query, url, target. Allowed route values: \"chat\" (answering questions using existing RSS/Scholar/Scraper memory, brainstorming, discussing ideas, casual chat), \"web\" (live internet / current news / asking Gemini), \"builder\" (build and deploy a web prototype app), \"scholar\" (run a NEW OpenAlex academic paper search), \"scraper\" (scrape a specific web URL), \"rss\" (run a NEW full RSS Flywheel scan right now), \"rss_only\" (run a NEW quick RSS headlines scan right now), \"linkedin_draft\" (draft or revise a LinkedIn post), \"linkedin_publish\" (ONLY explicit confirmation to publish a pending LinkedIn draft), \"health\" (system health check), \"list\" (list running prototypes), \"share\" (open public link for a prototype), \"unshare\" (close public link), \"stop\" (stop a prototype), \"improve\" (modify Ustaad config or workflows), \"rollback\" (undo last self-improvement). IMPORTANT: If the user is asking a question ABOUT what is ALREADY in the RSS feeds or past research (e.g. brainstorming product ideas from RSS), choose \"chat\" so the Qdrant RAG Agent answers from memory! If explicit_route is non-empty, keep that route. Return ONLY compact valid JSON.' }, { role: 'user', content: JSON.stringify({ explicit_route: $('Normalize Unified Input').item.json.explicit_route, input_modality: $('Normalize Unified Input').item.json.message_type, user_text: $('Normalize Unified Input').item.json.user_text.slice(0, 1200), detected_url: $('Normalize Unified Input').item.json.url, has_active_prototypes: Array.isArray($json.active_prototypes) && $json.active_prototypes.length > 0 }) } ] }) }}",
+        "options": {
+          "timeout": 240000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000004",
+      "name": "Parse Route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const norm = $('Normalize Unified Input').item?.json || $('Normalize Unified Input').first().json;\nconst mem = $('Load Shared Memory').item?.json || $('Load Shared Memory').first()?.json || {};\nconst routerPromptTokens = Number($json?.prompt_eval_count || 0);\nconst routerCompletionTokens = Number($json?.eval_count || 0);\nconst rawContent = ($json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nlet parsed = {};\nif (rawContent && !$json?.error) {\n  try {\n    parsed = JSON.parse(rawContent.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim());\n  } catch (e) {\n    parsed = { route: norm.explicit_route || 'chat', query: norm.query, url: norm.url };\n  }\n} else {\n  parsed = { route: norm.explicit_route || 'chat', query: norm.query, url: norm.url };\n}\nconst allowed = new Set(['builder', 'scholar', 'scraper', 'rss', 'rss_only', 'linkedin_draft', 'linkedin_publish', 'web', 'improve', 'rollback', 'list', 'stop', 'share', 'unshare', 'health', 'help', 'chat']);\nlet route = norm.explicit_route || String(parsed.route || 'chat').toLowerCase().trim();\nif (!allowed.has(route)) route = 'chat';\nconst target = String(parsed.target || norm.query || '').trim();\nconst isPort = /^\\d{4}$/.test(target);\nconst action = route === 'linkedin_publish' ? 'publish' : (route === 'linkedin_draft' ? 'draft' : (route === 'rollback' ? 'rollback' : (route === 'improve' ? 'improve' : '')));\nconst rssMode = route === 'rss_only' ? 'triage_only' : 'flywheel';\nconst stageLabels = {\n  builder: 'Writing code and spinning up your prototype app',\n  scholar: 'Digging through research papers and pulling the best insights',\n  scraper: 'Reading that webpage and pulling the key takeaways',\n  rss: 'Scanning your RSS feeds, reading the top story, and cooking a pitch',\n  rss_only: 'Grabbing the latest headlines from your RSS feeds',\n  linkedin_draft: 'Drafting a fresh LinkedIn post for your review',\n  linkedin_publish: 'Publishing your approved post to LinkedIn',\n  web: 'Searching the live web for the latest info',\n  improve: 'Applying your upgrade and saving a backup',\n  rollback: 'Rolling back to your previous backup',\n  list: 'Checking which prototype apps are running',\n  health: 'Checking your PC, GPU, memory, and containers',\n  help: 'Pulling up your command list',\n  stop: 'Shutting down your prototype container',\n  share: 'Opening a temporary shareable link for your prototype',\n  unshare: 'Closing the public link and locking it back to private',\n  chat: 'Thinking through your question, hang tight'\n};\nreturn [{\n  json: {\n    chat_id: norm.chat_id, username: norm.username, message_type: norm.message_type, user_text: norm.user_text,\n    route, action, rss_mode: rssMode, stage_label: stageLabels[route] || 'Working on it, hang tight', progress_id: norm.progress_id,\n    query: String(parsed.query || norm.query || norm.user_text).trim(),\n    url: String(parsed.url || norm.url || '').trim(),\n    stop_port: isPort ? Number(target) : null, stop_project: isPort ? null : target,\n    reply: String(parsed.reply || '').trim(),\n    persona_prompt: String(mem.jarvis_persona_prompt || ''),\n    router_prompt_tokens: routerPromptTokens,\n    router_completion_tokens: routerCompletionTokens,\n    memory_context: String(mem.context_text || '')\n  }\n}];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000017",
+      "name": "Record Orchestrator Leaf",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        340
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/memory/leaf",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'orchestrator', branch: 'root/orchestrator/' + $json.route, leaf_type: 'request', parent_id: 'root', chat_id: $json.chat_id, title: 'Telegram (' + ($json.message_type || 'text') + ') -> ' + $json.route, summary: 'User (' + $json.username + ') [' + ($json.message_type || 'text') + ']: ' + $json.user_text.slice(0, 300), data: { route: $json.route, message_type: $json.message_type || 'text', query: $json.query, url: $json.url } }) }}",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000018",
+      "name": "Attach Parent Leaf",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const routeData = $('Parse Route').item.json;\nconst leafRes = $json || {};\nreturn [{ json: { ...routeData, parent_leaf_id: leafRes.leaf_id || 'root' } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000005",
+      "name": "Route Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1920,
+        340
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "builder",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "builder",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "scholar",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "scholar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "scraper",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "scraper",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "list",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "list",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "stop",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "stop",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "linkedin_draft",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "linkedin_draft",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "linkedin_publish",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "linkedin_publish",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "rss",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "rss",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "rss_only",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "rss_only",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "web",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "web",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "improve",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "improve",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "rollback",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "rollback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "share",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "share",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "unshare",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "unshare",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "health",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "health",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "help",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "help",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000006",
+      "name": "Run Builder Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        20
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Build000002",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000007",
+      "name": "Run Scholar Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        160
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Schol000003",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000008",
+      "name": "Run Scraper Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Scrap000004",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000009",
+      "name": "List Prototypes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        440
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:9000/list",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000010",
+      "name": "Format List Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        440
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst items = ($json || {}).deployments || [];\nconst reply = items.length === 0\n  ? 'All quiet on the server, jani! No prototypes running right now. Send `/build <idea>` whenever you want to cook something up.'\n  : '**Active Prototypes Online (' + items.length + '):**\\n\\n' + items.map(d => `- **${d.project_name}** (${d.stack}) on port \\`${d.port}\\` -> ${d.url}`).join('\\n');\nreturn [{ json: { chat_id: ctx.chat_id, parent_leaf_id: ctx.parent_leaf_id, progress_id: ctx.progress_id, reply } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000011",
+      "name": "Stop Prototype",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        580
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/stop",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ port: $json.stop_port, project_name: $json.stop_project }) }}",
+        "options": {
+          "timeout": 30000,
+          "ignoreResponseCode": true
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000012",
+      "name": "Format Stop Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        580
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst res = $json || {};\nconst reply = res.status === 'stopped'\n  ? `Alhamdulillah, done and dusted! Powered down and cleaned up: **${(res.stopped || []).map(s => `${s.project_name || 'app'} (:${s.port})`).join(', ')}**.`\n  : `Yar, couldn't find a running prototype matching that, bhai: ${res.detail || JSON.stringify(res)}`;\nreturn [{ json: { chat_id: ctx.chat_id, parent_leaf_id: ctx.parent_leaf_id, progress_id: ctx.progress_id, reply, stop_result: res } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000019",
+      "name": "Record Stop Leaf",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        580
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/memory/leaf",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'builder', branch: 'root/builder/stopped', leaf_type: 'prototype_stopped', parent_id: $json.parent_leaf_id || 'root', chat_id: $json.chat_id, title: 'Stopped prototype', summary: $json.reply, data: { stopped: $json.stop_result?.stopped || [] } }) }}",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000020",
+      "name": "Restore Stop Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        580
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Format Stop Reply').item.json;\nreturn [{ json: { chat_id: prev.chat_id, reply: prev.reply } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000021",
+      "name": "Record Jarvis Chat Leaf",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        720
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/memory/leaf",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'orchestrator', branch: 'root/orchestrator/reply', leaf_type: 'reply', parent_id: $json.parent_leaf_id || 'root', chat_id: $json.chat_id, title: 'Jarvis direct reply', summary: ($json.reply || '').slice(0, 600), data: { route: 'chat' } }) }}",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000022",
+      "name": "Restore Chat Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        720
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Extract Jarvis Agent Reply').item?.json || $('Extract Jarvis Agent Reply').first().json;\nreturn [{ json: { chat_id: prev.chat_id, progress_id: prev.progress_id, reply: prev.reply } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000013",
+      "name": "Format Final Telegram Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5900,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const captured = $('Capture Reply Payload').item?.json || $('Capture Reply Payload').first()?.json || {};\nconst stopRes = $('Stop Progress Indicator').item?.json || $('Stop Progress Indicator').first()?.json || {};\nconst tokRes = $json || {};\nconst chatId = captured.chat_id || $('Unpack New Messages').first()?.json?.chat_id || '';\nconst elapsed = Number(stopRes.elapsed_seconds || 0);\nconst reqTok = Number(tokRes.request_tokens || ((captured.prompt_tokens || 0) + (captured.completion_tokens || 0)));\nconst totTok = Number(tokRes.total_tokens || reqTok);\n\nlet raw = String(captured.reply || 'Alhamdulillah, all set jani!').replace(/\\r\\n/g, '\\n').trim();\nraw = raw.replace(/\\n{3,}/g, '\\n\\n').replace(/^\\s*\\?\\?\\s*/gm, '');\n\nif (raw.length > 3600) {\n  raw = raw.slice(0, 3570) + '\\n\\n...(trimmed for Telegram)';\n}\n\nlet html = raw\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\n\nhtml = html.replace(/^#{1,4}\\s+(.+)$/gm, '\\n<b>$1</b>');\nhtml = html.replace(/\\*\\*([^*\\n]+)\\*\\*/g, '<b>$1</b>');\nhtml = html.replace(/__([^_\\n]+)__/g, '<b>$1</b>');\nhtml = html.replace(/`([^`\\n]+)`/g, '<code>$1</code>');\nhtml = html.replace(/(^|\\s)\\*([^*\\n]+)\\*(?=\\s|[.,!?;:]|$)/g, '$1<i>$2</i>');\nhtml = html.replace(/^\\s*[-*]\\s+/gm, '- ');\nhtml = html.replace(/\\n{3,}/g, '\\n\\n').trim();\n\nconst metaParts = [];\nif (elapsed > 0) metaParts.push(`Time: ${elapsed}s`);\nif (reqTok > 0) metaParts.push(`Tokens: ${reqTok.toLocaleString('en-US')} (Total: ${totTok.toLocaleString('en-US')})`);\nif (metaParts.length > 0) {\n  html += `\\n\\n<i>${metaParts.join('  |  ')}</i>`;\n}\n\nreturn [{ json: { chat_id: String(chatId), reply: html } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000014",
+      "name": "Send Telegram Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        6140,
+        340
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "<YOUR_TELEGRAM_CRED_ID>",
+          "name": "Telegram account"
+        }
+      },
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000023",
+      "name": "Run LinkedIn Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        860
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Link0000005",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000024",
+      "name": "Start Progress Indicator",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        710,
+        340
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/telegram/progress/start",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, stage: $json.message_type === 'voice' ? 'Listening to your voice note' : ($json.message_type === 'photo' ? 'Taking a look at your photo' : 'Bismillah, got your message jani - reading it now') }) }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000025",
+      "name": "Update Progress Stage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1810,
+        340
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/telegram/progress/update",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ progress_id: $json.progress_id || '', stage: $json.stage_label || 'J.A.R.V.I.S. is working...' }) }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000026",
+      "name": "Restore Routed Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1910,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first()?.json || {};\nreturn [{ json: ctx }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000027",
+      "name": "Capture Reply Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const data = $json || {};\nconst parentCtx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first()?.json || {};\nconst progStart = $('Start Progress Indicator').item?.json || $('Start Progress Indicator').first()?.json || {};\nconst replyStr = String(data.reply || 'Alhamdulillah, all set jani!').trim();\n\nconst routerIn = Number(parentCtx.router_prompt_tokens || 0);\nconst routerOut = Number(parentCtx.router_completion_tokens || 0);\nlet workerIn = Number(data.prompt_tokens || 0);\nlet workerOut = Number(data.completion_tokens || 0);\n\n// If worker/AI agent did not expose raw token counts, compute a clean ~4 chars/token estimate for the worker leg\nif (workerIn === 0 && workerOut === 0 && parentCtx.route !== 'list' && parentCtx.route !== 'stop' && parentCtx.route !== 'share' && parentCtx.route !== 'unshare' && parentCtx.route !== 'health' && parentCtx.route !== 'help') {\n  workerIn = Math.ceil((String(parentCtx.user_text || '').length + String(parentCtx.memory_context || '').slice(0, 2000).length) / 4);\n  workerOut = Math.ceil(replyStr.length / 4);\n}\n\nreturn [{\n  json: {\n    chat_id: String(data.chat_id || parentCtx.chat_id || ''),\n    progress_id: String(data.progress_id || parentCtx.progress_id || progStart.progress_id || ''),\n    prompt_tokens: routerIn + workerIn,\n    completion_tokens: routerOut + workerOut,\n    reply: replyStr\n  }\n}];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000028",
+      "name": "Stop Progress Indicator",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3340,
+        340
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/telegram/progress/stop",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ progress_id: $json.progress_id || '', delete_message: true }) }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000029",
+      "name": "Run RSS Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        1000
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Rss00000006",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000030",
+      "name": "Message Type Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        940,
+        340
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "voice",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Unpack New Messages').item.json.message_type }}",
+                    "rightValue": "voice",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "photo",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Unpack New Messages').item.json.message_type }}",
+                    "rightValue": "photo",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000031",
+      "name": "Download Voice File",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1180,
+        120
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "<YOUR_TELEGRAM_CRED_ID>",
+          "name": "Telegram account"
+        }
+      },
+      "parameters": {
+        "resource": "file",
+        "operation": "get",
+        "fileId": "={{ $('Unpack New Messages').item.json.voice_file_id }}",
+        "download": true
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000032",
+      "name": "Transcribe Audio (Speaches)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://nightshift_speaches:8000/v1/audio/transcriptions",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "parameterType": "formData",
+              "name": "model",
+              "value": "Systran/faster-whisper-small"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000033",
+      "name": "Download Photo File",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1180,
+        340
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "<YOUR_TELEGRAM_CRED_ID>",
+          "name": "Telegram account"
+        }
+      },
+      "parameters": {
+        "resource": "file",
+        "operation": "get",
+        "fileId": "={{ $('Unpack New Messages').item.json.photo_file_id }}",
+        "download": true
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000034",
+      "name": "Encode Photo Base64",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const msg = $('Unpack New Messages').item?.json || $('Unpack New Messages').first().json;\nconst buf = await this.helpers.getBinaryDataBuffer(0, 'data');\nreturn [{ json: { chat_id: msg.chat_id, caption: msg.raw_text || 'Describe everything visible in this image clearly, extract any text, UI, code, or diagrams, and highlight actionable insights.', photo_base64: buf.toString('base64') } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000035",
+      "name": "Analyze Photo (gemma4:e4b)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1580,
+        340
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gemma4:e4b', stream: false, think: false, messages: [ { role: 'user', content: $json.caption, images: [$json.photo_base64] } ] }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000036",
+      "name": "Prep Vision Qdrant Ingest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const msg = $('Unpack New Messages').item?.json || $('Unpack New Messages').first().json;\nconst visionText = ($json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nreturn [{ json: { source_agent: 'vision_gemma4', title: 'Telegram Photo: ' + (msg.raw_text || 'Uploaded image').slice(0, 80), url: '', content: (msg.raw_text ? `Caption: ${msg.raw_text}\\n\\n` : '') + visionText, tags: ['photo', 'vision', 'gemma4', 'telegram'], _vision_text: visionText } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000037",
+      "name": "Ingest Vision to Qdrant",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        340
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124MemI0000007",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000038",
+      "name": "Normalize Unified Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const msg = $('Unpack New Messages').item?.json || $('Unpack New Messages').first().json;\nconst prog = $('Start Progress Indicator').item?.json || $('Start Progress Indicator').first()?.json || {};\nconst mType = msg.message_type || 'text';\nlet text = msg.raw_text || '';\nif (mType === 'voice') {\n  text = String($json?.text || '').trim() || '(empty voice note)';\n} else if (mType === 'photo') {\n  const vText = String($('Prep Vision Qdrant Ingest').first()?.json?._vision_text || '').trim();\n  text = msg.raw_text ? `${msg.raw_text}\\n\\n[Visual Analysis from gemma4:e4b]:\\n${vText}` : `Analyze and summarize this photo I just sent.\\n\\n[Visual Analysis from gemma4:e4b]:\\n${vText}`;\n}\nlet explicitRoute = '';\nlet cleanQuery = text;\nif (/^\\/(build|proto|app)\\b/i.test(text)) { explicitRoute = 'builder'; cleanQuery = text.replace(/^\\/(build|proto|app)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(scholar|paper|research)\\b/i.test(text)) { explicitRoute = 'scholar'; cleanQuery = text.replace(/^\\/(scholar|paper|research)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(scrape|crawl|read)\\b/i.test(text)) { explicitRoute = 'scraper'; cleanQuery = text.replace(/^\\/(scrape|crawl|read)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rss-only|rss_only|headlines)\\b/i.test(text)) { explicitRoute = 'rss_only'; cleanQuery = text.replace(/^\\/(rss-only|rss_only|headlines)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rss|feed|alerts)\\b/i.test(text)) { explicitRoute = 'rss'; cleanQuery = text.replace(/^\\/(rss|feed|alerts)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(linkedin|draft)\\b/i.test(text)) { explicitRoute = 'linkedin_draft'; cleanQuery = text.replace(/^\\/(linkedin|draft)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(post|confirm|publish)\\b/i.test(text)) { explicitRoute = 'linkedin_publish'; cleanQuery = text.replace(/^\\/(post|confirm|publish)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(web|gemini|search|google)\\b/i.test(text)) { explicitRoute = 'web'; cleanQuery = text.replace(/^\\/(web|gemini|search|google)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(improve|upgrade|tune)\\b/i.test(text)) { explicitRoute = 'improve'; cleanQuery = text.replace(/^\\/(improve|upgrade|tune)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rollback|undo)\\b/i.test(text)) { explicitRoute = 'rollback'; cleanQuery = ''; }\nelse if (/^\\/(help|commands|menu)\\b/i.test(text)) { explicitRoute = 'help'; cleanQuery = ''; }\nelse if (/^\\/(health|syshealth|watchdog)\\b/i.test(text)) { explicitRoute = 'health'; cleanQuery = ''; }\nelse if (/^\\/(list|apps|ports)\\b/i.test(text)) { explicitRoute = 'list'; cleanQuery = ''; }\nelse if (/^\\/share\\b/i.test(text)) { explicitRoute = 'share'; cleanQuery = text.replace(/^\\/share\\b\\s*/i, '').trim(); }\nelse if (/^\\/(unshare|private)\\b/i.test(text)) { explicitRoute = 'unshare'; cleanQuery = text.replace(/^\\/(unshare|private)\\b\\s*/i, '').trim(); }\nelse if (/^\\/stop\\b/i.test(text)) { explicitRoute = 'stop'; cleanQuery = text.replace(/^\\/stop\\b\\s*/i, '').trim(); }\nelse if (/^\\/(memory|history|status)\\b/i.test(text)) { explicitRoute = 'chat'; cleanQuery = text.replace(/^\\/(memory|history|status)\\b\\s*/i, '').trim() || 'Summarize our recent NightShift memory graph, Qdrant storage stats, and active prototypes.'; }\nconst urlMatch = text.match(/https?:\\/\\/[^\\s]+/i);\nreturn [{ json: { chat_id: msg.chat_id, username: msg.username, message_type: mType, progress_id: String(prog.progress_id || ''), user_text: text, explicit_route: explicitRoute, query: cleanQuery || text, url: urlMatch ? urlMatch[0] : '' } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000040",
+      "name": "Jarvis AI Agent (Qdrant RAG)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        4220,
+        920
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'User (' + $json.username + ') [' + $json.message_type + ']: ' + $json.user_text + '\\n\\nRecent Shared Memory Context:\\n' + ($json.memory_context || '') }}",
+        "options": {
+          "systemMessage": "={{ ($json.persona_prompt || 'You are Ustaad (Bhai), Boss\\'s high-energy Pakistani Muslim brother AI orchestrator.') + '\\n\\nYou have the nightshift_memory Qdrant vector tool to search past papers, scrapes, RSS picks, LinkedIn drafts, web answers, and photo extractions before answering. Keep banter punchy (1-2 sentences max), deliver the real answer immediately, and format cleanly with **bold** labels, bullet points, and blank lines between paragraphs.' }}"
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000041",
+      "name": "Ollama Chat Model (qwen3.5:9b)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        4140,
+        1140
+      ],
+      "credentials": {
+        "ollamaApi": {
+          "id": "<YOUR_OLLAMA_CRED_ID>",
+          "name": "Ollama account"
+        }
+      },
+      "parameters": {
+        "model": "qwen3.5:9b",
+        "options": {
+          "temperature": 0.4,
+          "repeatPenalty": 1.15,
+          "numPredict": 1024
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000042",
+      "name": "Qdrant Vector Store (Memory Tool)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        4380,
+        1140
+      ],
+      "credentials": {
+        "qdrantApi": {
+          "id": "NS124Qdrant00001",
+          "name": "NightShift Qdrant"
+        }
+      },
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolName": "nightshift_memory",
+        "toolDescription": "Search NightShift shared Qdrant memory containing past Scholar papers, Content Scraper summaries, RSS Flywheel picks, LinkedIn drafts/posts, and photo visual analyses.",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "nightshift_memory",
+          "mode": "id"
+        },
+        "topK": 5,
+        "includeDocumentMetadata": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000043",
+      "name": "Embeddings Ollama (nomic-embed-text)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        4380,
+        1340
+      ],
+      "credentials": {
+        "ollamaApi": {
+          "id": "<YOUR_OLLAMA_CRED_ID>",
+          "name": "Ollama account"
+        }
+      },
+      "parameters": {
+        "model": "nomic-embed-text"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000044",
+      "name": "Extract Jarvis Agent Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4540,
+        920
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst rawOut = String($json?.output || $json?.text || prev.reply || 'Assalam-o-Alaikum jani! Ustaad is locked in - what are we conquering next?').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nreturn [{ json: { chat_id: prev.chat_id, parent_leaf_id: prev.parent_leaf_id, progress_id: prev.progress_id, reply: rawOut || prev.reply || 'Assalam-o-Alaikum jani! Ustaad is locked in - what are we conquering next?' } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000045",
+      "name": "Run Web/Gemini Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4220,
+        1280
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Web00000008",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000046",
+      "name": "Run Self-Improve Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4220,
+        1420
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Impr0000009",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000047",
+      "name": "Share Prototype",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4220,
+        1560
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/share",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ port: $json.stop_port, project_name: $json.stop_project || null, ttl_minutes: 120, chat_id: $json.chat_id || '' }) }}",
+        "options": {
+          "timeout": 30000,
+          "ignoreResponseCode": true
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000048",
+      "name": "Format Share Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4460,
+        1560
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst res = $json || {};\nlet reply;\nif (res.public_url) {\n  const ttl = res.ttl_minutes || 120;\n  reply = [\n    `Alhamdulillah, **${res.project_name}** is now shareable with anyone, jani! Send this link to your brother or cousin (no Tailscale needed):`,\n    `**Public HTTPS Link (auto-expires in ${ttl}m):**\\n${res.public_url}`,\n    `Your n8n dashboard stays 100% private. Send \\`/unshare ${res.project_name}\\` to close it early (or it auto-closes after ${ttl}m).`\n  ].join('\\n\\n');\n} else {\n  reply = `Yar, couldn't open a public link for that prototype, bhai: ${res.detail || JSON.stringify(res)}`;\n}\nreturn [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000049",
+      "name": "Unshare Prototype",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4220,
+        1700
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/unshare",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ port: $json.stop_port, project_name: $json.stop_project || null }) }}",
+        "options": {
+          "timeout": 20000,
+          "ignoreResponseCode": true
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000050",
+      "name": "Format Unshare Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4460,
+        1700
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst res = $json || {};\nconst reply = res.status === 'unshared'\n  ? `Say less, bhai ? public Funnel link closed! **${(res.unshared || []).map(u => u.project_name).join(', ')}** is locked back to private Tailscale-only.`\n  : `Tension not jani, didn't find an active public link for that one: ${res.detail || JSON.stringify(res)}`;\nreturn [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000051",
+      "name": "Record Token Metrics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5680,
+        340
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/metrics/tokens",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $('Capture Reply Payload').item?.json?.chat_id || '', prompt_tokens: $('Capture Reply Payload').item?.json?.prompt_tokens || 0, completion_tokens: $('Capture Reply Payload').item?.json?.completion_tokens || 0 }) }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000052",
+      "name": "System Health Watchdog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4220,
+        1840
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:9000/system/health",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000,
+          "ignoreResponseCode": true
+        }
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000053",
+      "name": "Format Health Card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4460,
+        1840
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst h = $json || {};\n\nif (!h.ollama && h.detail) {\n  return [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply: `Yar, health watchdog returned an error: ${h.detail}` } }];\n}\n\nconst overall = h.status === 'ok' ? 'ALL GREEN' : 'DEGRADED';\nconst ol = h.ollama || {};\nconst gpu = ol.gpu || null;\nconst loaded = (ol.loaded_models || []).map(m => `${m.name} (${m.size_vram_mb} MB VRAM)`).join(', ') || 'idle (no model loaded)';\nconst gpuLine = gpu\n  ? `${gpu.name} | Driver ${gpu.driver} | VRAM: ${gpu.vram_used_mb}/${gpu.vram_total_mb} MB (${gpu.gpu_util_pct}% util)`\n  : 'GPU stats unavailable';\n\nconst qd = h.qdrant || {};\nconst qdLine = `${qd.storage_mb ?? 0} MB / ${qd.max_mb ?? 1024} MB (${qd.usage_pct ?? 0}%) | ${qd.points_count ?? 0} vectors (${qd.status || 'unknown'})`;\n\nconst cMap = h.containers || {};\nconst cLines = ['nightshift_n8n', 'nightshift_crawl4ai', 'nightshift_qdrant', 'nightshift_speaches'].map(name => {\n  const info = cMap[name] || {};\n  return `- **${name}:** ${info.status || 'unknown'} (${info.health || 'n/a'})`;\n});\n\nconst protos = h.active_prototypes || [];\nconst protoLines = protos.length\n  ? protos.map(p => `- **${p.project_name}** (${p.stack}) on \\`${p.port}\\` -> ${p.url}`)\n  : ['- None running right now'];\n\nconst funnels = h.open_funnels || [];\nconst funnelLines = funnels.length\n  ? funnels.map(f => `- **${f.project_name}** (\\`:${f.funnel_port}\\`) -> ${f.public_url} (TTL left: ${f.remaining_minutes ?? '?'}m)`)\n  : ['- None open (100% private)'];\n\nconst reply = [\n  `**NightShift System Health - ${overall}**`,\n  `**Ollama & GPU (CUDA):**\\n- API: ${ol.ok ? 'Online (v' + (ol.version || '?') + ')' : 'Offline'}\\n- GPU: ${gpuLine}\\n- Active Model: ${loaded}`,\n  `**Qdrant Memory (1 GB Cap):**\\n- ${qdLine}`,\n  `**Core Containers:**\\n` + cLines.join('\\n'),\n  `**Active Prototypes:**\\n` + protoLines.join('\\n'),\n  `**Open Public Funnels:**\\n` + funnelLines.join('\\n')\n].join('\\n\\n');\n\nreturn [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000054",
+      "name": "Format Help Menu",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4220,
+        1980
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst reply = [\n  `**Assalam-o-Alaikum jani! Here are all your NightShift shortcuts** (you can also tap the \\`/\\` Menu button next to the chat box):`,\n  `**Chat, Voice & Photos**\\n- Just type normally, send a **voice note**, or send a **photo** - Ustaad searches your memory automatically.\\n- \\`/web <question>\\` (or \\`/gemini\\`) - Live internet search with Gemini\\n- \\`/memory\\` - Recap recent memory & history`,\n  `**Prototype Builder**\\n- \\`/build <idea>\\` - Build & launch a live web app\\n- \\`/list\\` - See running apps\\n- \\`/share <app>\\` - Open a 2-hour public HTTPS link for family/friends\\n- \\`/unshare <app>\\` - Close public link (back to private)\\n- \\`/stop <app>\\` - Shut down a running app`,\n  `**Research, RSS & LinkedIn**\\n- \\`/rss\\` - Full Flywheel (scan + scrape top pick + pitch + LinkedIn hook)\\n- \\`/rss_only\\` - Quick RSS headlines only\\n- \\`/scholar <topic>\\` - Search & index 15 academic papers\\n- \\`/scrape <url>\\` - Scrape & summarize any webpage\\n- \\`/linkedin <topic or edits>\\` - Draft or edit a LinkedIn post (preview first)\\n- \\`/post\\` - Confirm & publish your pending LinkedIn draft`,\n  `**System & Self-Improvement**\\n- \\`/health\\` - Live GPU, Qdrant, containers & Funnel status card\\n- \\`/improve <change>\\` - Edit Ustaad's style or n8n workflows safely\\n- \\`/rollback\\` - Undo the last self-improvement\\n- \\`/help\\` - Show this menu anytime`\n].join('\\n\\n');\nreturn [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Poll Telegram (Every 5s)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Telegram Updates (Local)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Telegram Updates (Local)": {
+      "main": [
+        [
+          {
+            "node": "Unpack New Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unpack New Messages": {
+      "main": [
+        [
+          {
+            "node": "Start Progress Indicator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Progress Indicator": {
+      "main": [
+        [
+          {
+            "node": "Message Type Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Type Switch": {
+      "main": [
+        [
+          {
+            "node": "Download Voice File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download Photo File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Unified Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Voice File": {
+      "main": [
+        [
+          {
+            "node": "Transcribe Audio (Speaches)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe Audio (Speaches)": {
+      "main": [
+        [
+          {
+            "node": "Normalize Unified Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Photo File": {
+      "main": [
+        [
+          {
+            "node": "Encode Photo Base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encode Photo Base64": {
+      "main": [
+        [
+          {
+            "node": "Analyze Photo (gemma4:e4b)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Photo (gemma4:e4b)": {
+      "main": [
+        [
+          {
+            "node": "Prep Vision Qdrant Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep Vision Qdrant Ingest": {
+      "main": [
+        [
+          {
+            "node": "Ingest Vision to Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest Vision to Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Normalize Unified Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Unified Input": {
+      "main": [
+        [
+          {
+            "node": "Load Shared Memory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Shared Memory": {
+      "main": [
+        [
+          {
+            "node": "Jarvis Router (qwen3.5:9b)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jarvis Router (qwen3.5:9b)": {
+      "main": [
+        [
+          {
+            "node": "Parse Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Route": {
+      "main": [
+        [
+          {
+            "node": "Record Orchestrator Leaf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Orchestrator Leaf": {
+      "main": [
+        [
+          {
+            "node": "Attach Parent Leaf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach Parent Leaf": {
+      "main": [
+        [
+          {
+            "node": "Update Progress Stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Progress Stage": {
+      "main": [
+        [
+          {
+            "node": "Restore Routed Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Routed Context": {
+      "main": [
+        [
+          {
+            "node": "Route Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Switch": {
+      "main": [
+        [
+          {
+            "node": "Run Builder Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run Scholar Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run Scraper Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "List Prototypes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop Prototype",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run LinkedIn Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run LinkedIn Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run RSS Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run RSS Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run Web/Gemini Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run Self-Improve Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Run Self-Improve Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Share Prototype",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unshare Prototype",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "System Health Watchdog",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Help Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Jarvis AI Agent (Qdrant RAG)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Builder Workflow": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Scholar Workflow": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Scraper Workflow": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run LinkedIn Workflow": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run RSS Workflow": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Prototypes": {
+      "main": [
+        [
+          {
+            "node": "Format List Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format List Reply": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop Prototype": {
+      "main": [
+        [
+          {
+            "node": "Format Stop Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Stop Reply": {
+      "main": [
+        [
+          {
+            "node": "Record Stop Leaf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Stop Leaf": {
+      "main": [
+        [
+          {
+            "node": "Restore Stop Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Stop Reply": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jarvis AI Agent (Qdrant RAG)": {
+      "main": [
+        [
+          {
+            "node": "Extract Jarvis Agent Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model (qwen3.5:9b)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Jarvis AI Agent (Qdrant RAG)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Vector Store (Memory Tool)": {
+      "ai_tool": [
+        [
+          {
+            "node": "Jarvis AI Agent (Qdrant RAG)",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama (nomic-embed-text)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Vector Store (Memory Tool)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Jarvis Agent Reply": {
+      "main": [
+        [
+          {
+            "node": "Record Jarvis Chat Leaf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Jarvis Chat Leaf": {
+      "main": [
+        [
+          {
+            "node": "Restore Chat Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Chat Reply": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Reply Payload": {
+      "main": [
+        [
+          {
+            "node": "Stop Progress Indicator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop Progress Indicator": {
+      "main": [
+        [
+          {
+            "node": "Record Token Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Final Telegram Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Web/Gemini Workflow": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Self-Improve Workflow": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Share Prototype": {
+      "main": [
+        [
+          {
+            "node": "Format Share Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Share Reply": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unshare Prototype": {
+      "main": [
+        [
+          {
+            "node": "Format Unshare Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Unshare Reply": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Token Metrics": {
+      "main": [
+        [
+          {
+            "node": "Format Final Telegram Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "System Health Watchdog": {
+      "main": [
+        [
+          {
+            "node": "Format Health Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Health Card": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Help Menu": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {},
+  "tags": []
+}

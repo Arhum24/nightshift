@@ -1,0 +1,220 @@
+{
+  "id": "NS124MemI0000007",
+  "name": "NightShift - 07 Memory Ingest (Qdrant)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "70000007-0007-4000-8000-000000000001",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        160,
+        260
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "70000007-0007-4000-8000-000000000002",
+      "name": "Normalize Ingest Document",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const inp = $input.first().json || {};\nconst sourceAgent = String(inp.source_agent || 'system').trim();\nconst title = String(inp.title || 'NightShift Memory Item').trim();\nconst url = String(inp.url || '').trim();\nconst content = String(inp.content || '').trim();\nconst rawTags = inp.tags;\nconst tagsArr = Array.isArray(rawTags)\n  ? rawTags.map(t => String(t).trim()).filter(Boolean)\n  : String(rawTags || '').split(',').map(t => t.trim()).filter(Boolean);\nconst tagsStr = tagsArr.join(', ');\n\nconst docText = [\n  `Source Agent: ${sourceAgent}`,\n  `Title: ${title}`,\n  url ? `URL: ${url}` : '',\n  tagsStr ? `Tags: ${tagsStr}` : '',\n  '',\n  content || title\n].filter(Boolean).join('\\n');\n\nreturn [{\n  json: {\n    source_agent: sourceAgent,\n    title,\n    url,\n    tags: tagsArr,\n    tags_str: tagsStr,\n    ingested_at: new Date().toISOString(),\n    doc_text: docText\n  }\n}];"
+      }
+    },
+    {
+      "id": "70000007-0007-4000-8000-000000000003",
+      "name": "Qdrant Vector Store (Insert)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        700,
+        260
+      ],
+      "credentials": {
+        "qdrantApi": {
+          "id": "NS124Qdrant00001",
+          "name": "NightShift Qdrant"
+        }
+      },
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "nightshift_memory",
+          "mode": "id"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "70000007-0007-4000-8000-000000000004",
+      "name": "Embeddings Ollama (nomic-embed-text)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        600,
+        500
+      ],
+      "credentials": {
+        "ollamaApi": {
+          "id": "<YOUR_OLLAMA_CRED_ID>",
+          "name": "Ollama account"
+        }
+      },
+      "parameters": {
+        "model": "nomic-embed-text"
+      }
+    },
+    {
+      "id": "70000007-0007-4000-8000-000000000005",
+      "name": "Default Data Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        860,
+        500
+      ],
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.doc_text }}",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "source_agent",
+                "value": "={{ $json.source_agent }}"
+              },
+              {
+                "name": "title",
+                "value": "={{ $json.title }}"
+              },
+              {
+                "name": "url",
+                "value": "={{ $json.url }}"
+              },
+              {
+                "name": "tags",
+                "value": "={{ $json.tags_str }}"
+              },
+              {
+                "name": "ingested_at",
+                "value": "={{ $json.ingested_at }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "70000007-0007-4000-8000-000000000006",
+      "name": "Recursive Character Text Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        860,
+        700
+      ],
+      "parameters": {
+        "chunkSize": 1000,
+        "chunkOverlap": 150,
+        "options": {}
+      }
+    },
+    {
+      "id": "70000007-0007-4000-8000-000000000007",
+      "name": "Return Ingest Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const doc = $('Normalize Ingest Document').first().json || {};\nreturn [{\n  json: {\n    status: 'ingested',\n    collection: 'nightshift_memory',\n    source_agent: doc.source_agent,\n    title: doc.title,\n    url: doc.url,\n    chunks_inserted: $input.all().length\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Normalize Ingest Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Ingest Document": {
+      "main": [
+        [
+          {
+            "node": "Qdrant Vector Store (Insert)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Vector Store (Insert)": {
+      "main": [
+        [
+          {
+            "node": "Return Ingest Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama (nomic-embed-text)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Vector Store (Insert)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Qdrant Vector Store (Insert)",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recursive Character Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {},
+  "tags": []
+}

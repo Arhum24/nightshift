@@ -1,0 +1,318 @@
+{
+  "id": "NS124Web00000008",
+  "name": "NightShift - 08 Live Web & Gemini Search",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "80000008-0008-4000-8000-000000000001",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        160,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000002",
+      "name": "Prepare Web Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        380,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const inp = $input.first().json || {};\nconst query = String(inp.query || inp.user_text || '').replace(/^\\/(web|gemini|search)\\b\\s*/i, '').trim() || 'latest AI developments today';\nreturn [{\n  json: {\n    chat_id: String(inp.chat_id || ''),\n    parent_leaf_id: String(inp.parent_leaf_id || 'root'),\n    query,\n    persona_prompt: String(inp.persona_prompt || '')\n  }\n}];"
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000003",
+      "name": "Query Live Web / Gemini API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        620,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/web/search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, prefer_gemini: true }) }}",
+        "options": {
+          "timeout": 90000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000004",
+      "name": "Has Gemini Direct Answer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        860,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "has-gem",
+              "leftValue": "={{ Boolean($json.answer && $json.answer.trim().length > 0) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000005",
+      "name": "Synthesize Live Web Hits (qwen3.5:9b)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:9b', stream: false, think: false, messages: [ { role: 'system', content: 'You are Ustaad (Bhai) - high-energy, friendly Pakistani Muslim brother vibe (1 punchy opening line, simple technical English, **bold** labels, clean bullets, blank lines). Summarize these live internet search results cleanly using **bold** labels, short paragraphs with blank lines between them, and clean bullets. Always cite the source links provided and never make up facts.' }, { role: 'user', content: 'Question: ' + $('Prepare Web Query').first().json.query + '\\n\\nLive Web Results:\\n' + JSON.stringify($json.sources || [], null, 2) } ] }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000006",
+      "name": "Format Web/Gemini Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const q = $('Prepare Web Query').first().json;\nconst searchRes = $('Query Live Web / Gemini API').first().json || {};\nconst sources = Array.isArray(searchRes.sources) ? searchRes.sources : [];\nconst isGemini = String(searchRes.provider || '').startsWith('gemini') && searchRes.answer;\n\nlet bodyText = '';\nif (isGemini) {\n  bodyText = String(searchRes.answer).trim();\n} else {\n  bodyText = String($input.first().json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\n}\n\nconst sourceLines = sources.slice(0, 4).map(s => `- ${s.title}: ${s.url}`).join('\\n');\nconst header = isGemini ? `**Live Gemini (${searchRes.model || 'gemini-3-flash-preview'}) + Google Search**` : '**Live Web Search (Local + News/Wiki)**';\nconst tip = isGemini ? '' : '\\n\\n*Tip: Add a free GEMINI_API_KEY from aistudio.google.com to secrets.env anytime to upgrade /web to Gemini 2.5 Flash with live Google Search grounding.*';\nconst reply = [header, bodyText, sourceLines ? '**Sources:**\\n' + sourceLines : ''].filter(Boolean).join('\\n\\n') + tip;\n\nconst u = searchRes.usage || {};\nconst pTok = Number(u.prompt_tokens || $input.first().json?.prompt_eval_count || 0);\nconst cTok = Number(u.completion_tokens || $input.first().json?.eval_count || 0);\nreturn [{\n  json: {\n    chat_id: q.chat_id,\n    prompt_tokens: pTok,\n    completion_tokens: cTok,\n    query: q.query,\n    reply,\n    leaf_payload: {\n      workflow: 'web',\n      branch: 'root/web/search',\n      leaf_type: 'web_answer',\n      parent_id: q.parent_leaf_id || 'root',\n      chat_id: q.chat_id,\n      title: `Web Search (${searchRes.provider}): ${q.query.slice(0, 70)}`,\n      summary: bodyText.slice(0, 800),\n      data: { query: q.query, provider: searchRes.provider, url: sources[0]?.url || '' }\n    },\n    qdrant_ingest: {\n      source_agent: 'web_gemini',\n      title: `Live Web: ${q.query}`,\n      url: sources[0]?.url || '',\n      content: reply,\n      tags: ['web', isGemini ? 'gemini' : 'live_search']\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000007",
+      "name": "Record Web Leaf",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1620,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/memory/leaf",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.leaf_payload) }}",
+        "options": {
+          "timeout": 15000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000008",
+      "name": "Prep Web Qdrant Ingest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fmt = $('Format Web/Gemini Reply').first().json;\nconst leaf = $input.first().json || {};\nreturn [{ json: { ...fmt.qdrant_ingest, _chat_id: fmt.chat_id, _leaf_id: leaf.leaf_id || '', _reply: fmt.reply, _prompt_tokens: fmt.prompt_tokens || 0, _completion_tokens: fmt.completion_tokens || 0 } }];"
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000009",
+      "name": "Ingest Web to Qdrant",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2060,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124MemI0000007",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "80000008-0008-4000-8000-000000000010",
+      "name": "Return Web Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2280,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const prep = $('Prep Web Qdrant Ingest').first().json;\nreturn [{ json: { chat_id: prep._chat_id, leaf_id: prep._leaf_id, reply: prep._reply, prompt_tokens: prep._prompt_tokens || 0, completion_tokens: prep._completion_tokens || 0 } }];"
+      }
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare Web Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Web Query": {
+      "main": [
+        [
+          {
+            "node": "Query Live Web / Gemini API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Live Web / Gemini API": {
+      "main": [
+        [
+          {
+            "node": "Has Gemini Direct Answer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Gemini Direct Answer?": {
+      "main": [
+        [
+          {
+            "node": "Format Web/Gemini Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Synthesize Live Web Hits (qwen3.5:9b)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthesize Live Web Hits (qwen3.5:9b)": {
+      "main": [
+        [
+          {
+            "node": "Format Web/Gemini Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Web/Gemini Reply": {
+      "main": [
+        [
+          {
+            "node": "Record Web Leaf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Web Leaf": {
+      "main": [
+        [
+          {
+            "node": "Prep Web Qdrant Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep Web Qdrant Ingest": {
+      "main": [
+        [
+          {
+            "node": "Ingest Web to Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest Web to Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Return Web Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {},
+  "tags": []
+}
