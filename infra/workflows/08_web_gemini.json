@@ -107,7 +107,7 @@
         "url": "http://host.docker.internal:11434/api/chat",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:9b', stream: false, think: false, messages: [ { role: 'system', content: 'You are Ustaad (Bhai) - high-energy, friendly Pakistani Muslim brother vibe (1 punchy opening line, simple technical English, **bold** labels, clean bullets, blank lines). Summarize these live internet search results cleanly using **bold** labels, short paragraphs with blank lines between them, and clean bullets. Always cite the source links provided and never make up facts.' }, { role: 'user', content: 'Question: ' + $('Prepare Web Query').first().json.query + '\\n\\nLive Web Results:\\n' + JSON.stringify($json.sources || [], null, 2) } ] }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:9b', stream: false, think: false, messages: [ { role: 'system', content: 'You are Ustaad - direct, relaxed, simple technical English (skip greetings, use **bold** labels, clean bullets, and blank lines). Summarize these live internet search results cleanly using **bold** labels, short paragraphs with blank lines between them, and clean bullets. Always cite the source links provided and never make up facts.' }, { role: 'user', content: 'Question: ' + $('Prepare Web Query').first().json.query + '\\n\\nLive Web Results:\\n' + JSON.stringify($json.sources || [], null, 2) } ] }) }}",
         "options": {
           "timeout": 180000
         }

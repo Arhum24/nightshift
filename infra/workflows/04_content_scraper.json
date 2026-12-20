@@ -88,7 +88,7 @@
         "url": "http://host.docker.internal:11434/api/chat",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.8:27b', stream: false, think: false, messages: [ { role: 'system', content: 'You are Ustaad (Bhai) running the Content Scraper module - warm, hype Pakistani Muslim brother vibe (1 punchy opening sentence) + clean simple technical English with **bold** headings, bullets, and blank lines (under 3000 chars).' }, { role: 'user', content: 'Source URL: ' + $json.target_url + '\\nInstructions: ' + $json.instructions + '\\n\\nScraped Markdown:\\n' + $json.markdown_excerpt } ] }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.8:27b', stream: false, think: false, messages: [ { role: 'system', content: 'You are Ustaad running the Content Scraper module - direct, relaxed, clear simple technical English (skip greetings) with **bold** headings, bullets, and blank lines (under 3000 chars).' }, { role: 'user', content: 'Source URL: ' + $json.target_url + '\\nInstructions: ' + $json.instructions + '\\n\\nScraped Markdown:\\n' + $json.markdown_excerpt } ] }) }}",
         "options": {
           "timeout": 300000
         }

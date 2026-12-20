@@ -1253,6 +1253,18 @@ def get_memory_context(
             pass
 
     lines: List[str] = []
+    cfg = _load_jarvis_config()
+    profile = cfg.get("project_profile") or {}
+    if profile:
+        lines.append("=== OWNER PROJECT PROFILE ===")
+        if profile.get("project_name"):
+            lines.append(f"- Project: {profile['project_name']}")
+        if profile.get("github_repo"):
+            lines.append(f"- GitHub Repo: {profile['github_repo']}")
+        if profile.get("summary"):
+            lines.append(f"- Overview: {profile['summary']}")
+        lines.append("")
+
     lines.append("=== ACTIVE DEPLOYED PROTOTYPES ===")
     if active_prototypes:
         for p in active_prototypes:
@@ -1514,7 +1526,7 @@ def _progress_ticker_loop(progress_id: str, token: str) -> None:
 
 class ProgressStartRequest(BaseModel):
     chat_id: str
-    stage: str = "Bismillah, got your message jani - reading it now"
+    stage: str = "Got your message - on it"
 
 
 class ProgressUpdateRequest(BaseModel):
@@ -1718,7 +1730,7 @@ def _build_jarvis_persona_block(cfg: Dict[str, Any]) -> str:
     rules_txt = "\n".join(f"- {r}" for r in rules)
     return (
         f"{persona}\n"
-        f"Address the user naturally as {nickname}, bhai, or jani (keep it grounded and brotherly, never forced).\n"
+        f"Address the user naturally as {nickname} when appropriate (avoid repeating greetings or slang).\n"
         f"Active Custom Rules:\n{rules_txt}"
     )
 
