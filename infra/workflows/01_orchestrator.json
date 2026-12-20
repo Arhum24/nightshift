@@ -62,7 +62,7 @@
         340
       ],
       "parameters": {
-        "jsCode": "const payload = $input.first().json || {};\nconst messages = Array.isArray(payload.messages) ? payload.messages : [];\nif (messages.length === 0) return [];\nreturn messages.map((m) => ({\n  json: {\n    update_id: m.update_id,\n    chat_id: String(m.chat_id || ''),\n    username: String(m.username || 'sir'),\n    message_type: String(m.message_type || 'text'),\n    raw_text: String(m.text || '').trim(),\n    voice_file_id: String(m.voice_file_id || ''),\n    voice_duration: Number(m.voice_duration || 0),\n    photo_file_id: String(m.photo_file_id || '')\n  }\n}));"
+        "jsCode": "const payload = $input.first().json || {};\nconst messages = Array.isArray(payload.messages) ? payload.messages : [];\nif (messages.length === 0) return [];\nreturn messages.map((m) => ({\n  json: {\n    update_id: m.update_id,\n    chat_id: String(m.chat_id || ''),\n    username: String(m.username || 'sir'),\n    message_type: String(m.message_type || 'text'),\n    raw_text: String(m.text || '').trim(),\n    voice_file_id: String(m.voice_file_id || ''),\n    voice_duration: Number(m.voice_duration || 0),\n    photo_file_id: String(m.photo_file_id || ''),\n    is_retry: Boolean(m.is_retry)\n  }\n}));"
       }
     },
     {
@@ -887,7 +887,7 @@
         "url": "http://host.docker.internal:9000/telegram/progress/start",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, stage: $json.message_type === 'voice' ? 'Listening to your voice note' : ($json.message_type === 'photo' ? 'Taking a look at your photo' : 'Got your message - on it') }) }}",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, update_id: $json.update_id || null, stage: $json.is_retry ? 'Server just refreshed - picking your message back up' : ($json.message_type === 'voice' ? 'Listening to your voice note' : ($json.message_type === 'photo' ? 'Taking a look at your photo' : 'Got your message - on it')) }) }}",
         "options": {
           "timeout": 10000
         },
@@ -1583,6 +1583,36 @@
       ],
       "parameters": {
         "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst reply = [\n  `Bismillah, **Builder** (\\`qwen3-coder:30b\\`) is cooking up your prototype in the background, jani!`,\n  `No need to wait here - feel free to keep chatting. I'll ping you right in this Telegram chat as soon as your app is deployed and ready (usually 1-3 minutes).`\n].join('\\n\\n');\nreturn [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000057",
+      "name": "Acknowledge Delivered Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6380,
+        340
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/telegram/ack",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ update_id: $('Unpack New Messages').item?.json?.update_id || $('Unpack New Messages').first()?.json?.update_id || 0 }) }}",
+        "options": {
+          "timeout": 10000
+        }
       }
     }
   ],
@@ -2308,6 +2338,17 @@
         [
           {
             "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Telegram Reply": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge Delivered Message",
             "type": "main",
             "index": 0
           }

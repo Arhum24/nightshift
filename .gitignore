@@ -11,6 +11,7 @@ infra/workflows/backup/
 .venv/
 runner/ports.json
 runner/telegram_state.json
+runner/pending_messages.json
 runner/token_stats.json
 docs/config_backups/
 docs/workflow_backups/

@@ -40,6 +40,7 @@ PROTOTYPES_DIR = BASE_DIR / "prototypes"
 RUNNER_DIR = Path(__file__).resolve().parent
 PORTS_FILE = RUNNER_DIR / "ports.json"
 TELEGRAM_STATE_FILE = RUNNER_DIR / "telegram_state.json"
+PENDING_MESSAGES_FILE = RUNNER_DIR / "pending_messages.json"
 TOKEN_STATS_FILE = RUNNER_DIR / "token_stats.json"
 WORK_MEMORY_FILE = BASE_DIR / "docs" / "WORK_MEMORY.md"
 JARVIS_CONFIG_FILE = BASE_DIR / "docs" / "jarvis_config.json"
@@ -593,6 +594,7 @@ def _sync_telegram_commands() -> bool:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await asyncio.to_thread(_sync_telegram_commands)
+    await asyncio.to_thread(_cleanup_orphaned_progress_bubbles)
     task = asyncio.create_task(_funnel_ttl_watchdog())
     try:
         yield
@@ -1354,6 +1356,47 @@ def _save_telegram_offset(next_offset: int) -> None:
     tmp_path.replace(TELEGRAM_STATE_FILE)
 
 
+_PENDING_LEASE_SECONDS = 240
+_PENDING_MAX_ATTEMPTS = 2
+
+
+def _load_pending_messages() -> Dict[str, Dict[str, Any]]:
+    if not PENDING_MESSAGES_FILE.is_file():
+        return {}
+    try:
+        data = json.loads(PENDING_MESSAGES_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def _save_pending_messages(pending: Dict[str, Dict[str, Any]]) -> None:
+    PENDING_MESSAGES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = PENDING_MESSAGES_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(pending, indent=2), encoding="utf-8")
+    tmp.replace(PENDING_MESSAGES_FILE)
+
+
+def _cleanup_orphaned_progress_bubbles() -> None:
+    """On runner startup, remove any Telegram progress bubble left behind by a prior crash/restart."""
+    token = _get_telegram_bot_token()
+    with _TELEGRAM_LOCK:
+        pending = _load_pending_messages()
+        changed = False
+        for entry in pending.values():
+            mid = entry.get("progress_message_id")
+            cid = entry.get("chat_id")
+            if mid and cid:
+                if token:
+                    _tg_post(token, "deleteMessage", {"chat_id": cid, "message_id": mid})
+                entry["progress_message_id"] = None
+                changed = True
+        if changed:
+            _save_pending_messages(pending)
+
+
 @app.get("/telegram/poll")
 def poll_telegram_updates(limit: int = Query(default=20, ge=1, le=100)) -> Dict[str, Any]:
     token = _get_telegram_bot_token()
@@ -1363,7 +1406,47 @@ def poll_telegram_updates(limit: int = Query(default=20, ge=1, le=100)) -> Dict[
             detail="Telegram bot token (TELEGRAM_BOT_TOKEN) is not configured in secrets.env.",
         )
 
+    now = time.time()
     with _TELEGRAM_LOCK:
+        pending = _load_pending_messages()
+        pending_changed = False
+        messages: List[Dict[str, Any]] = []
+
+        # 1. Auto-replay any unacknowledged messages whose lease expired (e.g., Docker/n8n restarted mid-flight)
+        expired_ids = [uid for uid, entry in pending.items() if float(entry.get("lease_until") or 0) <= now]
+        for uid_key in expired_ids:
+            entry = pending.get(uid_key)
+            if not entry:
+                continue
+            old_mid = entry.get("progress_message_id")
+            if old_mid and entry.get("chat_id"):
+                _tg_post(token, "deleteMessage", {"chat_id": entry["chat_id"], "message_id": old_mid})
+                entry["progress_message_id"] = None
+
+            attempts = int(entry.get("attempts") or 1)
+            if attempts < _PENDING_MAX_ATTEMPTS:
+                entry["attempts"] = attempts + 1
+                entry["lease_until"] = now + _PENDING_LEASE_SECONDS
+                pending_changed = True
+                retry_msg = dict(entry.get("message") or {})
+                if retry_msg:
+                    retry_msg["is_retry"] = True
+                    messages.append(retry_msg)
+            else:
+                cid = entry.get("chat_id")
+                pending.pop(uid_key, None)
+                pending_changed = True
+                if cid:
+                    _tg_post(
+                        token,
+                        "sendMessage",
+                        {
+                            "chat_id": cid,
+                            "text": "Sorry - that last request was interrupted by a server restart and could not finish after retrying. Please resend it if you still need it.",
+                        },
+                    )
+
+        # 2. Poll Telegram for new updates
         offset = _load_telegram_offset()
         params: Dict[str, Any] = {
             "timeout": 0,
@@ -1379,18 +1462,23 @@ def poll_telegram_updates(limit: int = Query(default=20, ge=1, le=100)) -> Dict[
                 payload = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace").replace(token, "<REDACTED>")
+            if pending_changed:
+                _save_pending_messages(pending)
             raise HTTPException(status_code=502, detail=f"Telegram API error ({exc.code}): {err_body}") from exc
         except Exception as exc:
+            if pending_changed:
+                _save_pending_messages(pending)
             raise HTTPException(
                 status_code=502,
                 detail=f"Telegram poll failed: {str(exc).replace(token, '<REDACTED>')}",
             ) from exc
 
         if not payload.get("ok"):
+            if pending_changed:
+                _save_pending_messages(pending)
             raise HTTPException(status_code=502, detail="Telegram getUpdates returned ok=false.")
 
         updates = payload.get("result") or []
-        messages: List[Dict[str, Any]] = []
         max_update_id = offset - 1
 
         for upd in updates:
@@ -1425,28 +1513,59 @@ def poll_telegram_updates(limit: int = Query(default=20, ge=1, le=100)) -> Dict[
             else:
                 continue
 
-            messages.append(
-                {
-                    "update_id": uid,
-                    "chat_id": str(chat["id"]),
-                    "username": sender.get("username") or sender.get("first_name") or "sir",
-                    "message_type": msg_type,
-                    "text": text,
-                    "voice_file_id": voice_file_id,
-                    "voice_duration": voice_duration,
-                    "photo_file_id": photo_file_id,
-                    "date": msg.get("date"),
-                }
-            )
+            msg_obj = {
+                "update_id": uid,
+                "chat_id": str(chat["id"]),
+                "username": sender.get("username") or sender.get("first_name") or "Boss",
+                "message_type": msg_type,
+                "text": text,
+                "voice_file_id": voice_file_id,
+                "voice_duration": voice_duration,
+                "photo_file_id": photo_file_id,
+                "date": msg.get("date"),
+                "is_retry": False,
+            }
+            messages.append(msg_obj)
+            pending[str(uid)] = {
+                "update_id": uid,
+                "chat_id": msg_obj["chat_id"],
+                "attempts": 1,
+                "lease_until": now + _PENDING_LEASE_SECONDS,
+                "progress_message_id": None,
+                "message": msg_obj,
+            }
+            pending_changed = True
 
         if updates and max_update_id >= offset:
             _save_telegram_offset(max_update_id + 1)
+        if pending_changed:
+            _save_pending_messages(pending)
 
     return {
         "status": "ok",
         "count": len(messages),
         "next_offset": _load_telegram_offset(),
         "messages": messages,
+    }
+
+
+class TelegramAckRequest(BaseModel):
+    update_id: Union[int, str]
+
+
+@app.post("/telegram/ack")
+def ack_telegram_message(req: TelegramAckRequest) -> Dict[str, Any]:
+    uid_key = str(req.update_id).strip()
+    with _TELEGRAM_LOCK:
+        pending = _load_pending_messages()
+        removed = pending.pop(uid_key, None) is not None
+        if removed:
+            _save_pending_messages(pending)
+        remaining = len(pending)
+    return {
+        "status": "acked" if removed else "not_found",
+        "update_id": uid_key,
+        "remaining_pending": remaining,
     }
 
 
@@ -1527,6 +1646,7 @@ def _progress_ticker_loop(progress_id: str, token: str) -> None:
 class ProgressStartRequest(BaseModel):
     chat_id: str
     stage: str = "Got your message - on it"
+    update_id: Optional[Union[int, str]] = None
 
 
 class ProgressUpdateRequest(BaseModel):
@@ -1558,6 +1678,13 @@ def start_telegram_progress(req: ProgressStartRequest) -> Dict[str, Any]:
         },
     )
     message_id = (sent.get("result") or {}).get("message_id")
+    if req.update_id is not None and message_id:
+        with _TELEGRAM_LOCK:
+            pending = _load_pending_messages()
+            entry = pending.get(str(req.update_id))
+            if entry:
+                entry["progress_message_id"] = message_id
+                _save_pending_messages(pending)
     progress_id = uuid.uuid4().hex[:12]
     started_at = time.time()
     stop_event = threading.Event()

@@ -56,3 +56,4 @@ New-NetFirewallRule `
 | Ollama CUDA `0xc0000409` error on RTX 5060 | Missing `CUDA_MODULE_LOADING=EAGER` | Confirm Windows User env vars (`CUDA_MODULE_LOADING=EAGER`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_VULKAN=0`) and restart Ollama |
 | Qdrant disk usage nears 1 GB | Heavy Scholar / RSS / Scrape indexing | `deploy_runner.py` auto-prunes the oldest 15% of points above `1024 MB` automatically (or trigger manually via `POST /memory/prune` with `X-NightShift-Token`) |
 | Telegram `/` menu doesn't show new commands | Telegram client cached the old menu | Close the bot chat back to the chat list and reopen `@<YourNightShiftBot>` |
+| Docker or n8n restarts mid-question | In-flight message was never acknowledged | `deploy_runner.py` tracks unacknowledged messages in `runner/pending_messages.json` (4-minute lease, max 1 retry), automatically cleans up orphaned progress bubbles on startup, and replays the interrupted message automatically once n8n is back up |
