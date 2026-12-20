@@ -66,8 +66,15 @@
 | `NS124Link0000005` | `05_linkedin.json` | NightShift - 05 LinkedIn Post Automation | `gemma4:e4b` (Draft/Revise) + LinkedIn OAuth2 (Publish after `/post`) | `WORK_MEMORY.md` + `Memory_Ingest` (Qdrant) |
 | `NS124Rss00000006` | `06_rss_feed.json` | NightShift - 06 RSS Feed Monitor (Flywheel) | `qwen3.5:9b` triage → `Content_Scraper` (Crawl4AI) → `gemma4:e4b` Pitch + LinkedIn Hook | `WORK_MEMORY.md` (`rss` + pending `linkedin_draft`) + `Memory_Ingest` (Qdrant) |
 | `NS124MemI0000007` | `Memory_Ingest.json` | NightShift - 07 Memory Ingest (Qdrant) | `Recursive Character Text Splitter` + `nomic-embed-text` → Qdrant `insert` | Qdrant `nightshift_memory` |
-| `NS124Web00000008` | `08_web_gemini.json` | NightShift - 08 Live Web & Gemini Search | Gemini 2.5 Flash + Google Search Grounding (when `GEMINI_API_KEY` set) or free live Google News + Wikipedia + `qwen3.5:9b` | `WORK_MEMORY.md` + `Memory_Ingest` (Qdrant) |
-| `NS124Impr0000009` | `09_self_improve.json` | NightShift - 09 Self-Improve Loop | `qwen3.5:9b` config planner → `POST /config/jarvis/apply` (auto-backup in `docs/config_backups/`) & `/rollback` | `docs/jarvis_config.json` + `WORK_MEMORY.md` |
+| `NS124Web00000008` | `08_web_gemini.json` | NightShift - 08 Live Web & Gemini Search | Configurable Gemini model (`gemini_web_model` + automatic fallback) with Google Search Grounding, or free live Google News + Wikipedia + `qwen3.5:9b` | `WORK_MEMORY.md` + `Memory_Ingest` (Qdrant) |
+| `NS124Impr0000009` | `09_self_improve.json` | NightShift - 09 Self-Improve Loop | `qwen3.5:9b` planner -> `POST /config/jarvis/apply` & `POST /workflows/patch` (auto-backup + live republish + safe Git auto-snapshot) & `/rollback` | `docs/jarvis_config.json`, `infra/workflows/*.json`, `WORK_MEMORY.md` |
+| `NS124Audit000010` | `10_site_audit.json` | NightShift - 10 Website Tech Stack Auditor | `POST /web/audit` (HTTP headers + DOM + security headers) + Crawl4AI rendered layout + `qwen3.5:9b` replication blueprint | `WORK_MEMORY.md` (`root/audit/<domain>`) + `Memory_Ingest` (Qdrant) |
+
+### Phase 3A & 3B Hardening, Watchdog & UX Upgrades
+- **Internal Runner Auth (`X-NightShift-Token`):** `deploy_runner.py` fails loudly at startup if `RUNNER_INTERNAL_TOKEN` is missing and validates every route except `GET /health` via `hmac.compare_digest`.
+- **Auto-Expiring Tailscale Funnels (`/share`):** Default 120-minute TTL stored in `runner/ports.json`; FastAPI `lifespan` watchdog auto-closes expired public Funnels every 5 minutes and notifies Telegram.
+- **System Health Watchdog (`/health`):** Protected `GET /system/health` checks Ollama/RTX 5060 VRAM, Qdrant 1 GB cap, all 4 core containers, active prototypes, and remaining Funnel TTLs.
+- **Telegram UX:** Native `/` command menu registered automatically via `setMyCommands` (18 commands including `/audit`, `/health`, `/help`), human-friendly progress updates, and `Time: Xs | Tokens: X (Total: Y)` footer on every reply.
 
 ### Ingestion Limits & 1 GB Qdrant Auto-Pruner
 - **Scholar:** Fetches up to **15 OpenAlex papers** per search (full abstracts indexed into Qdrant; top 5 summarized concisely for Telegram).

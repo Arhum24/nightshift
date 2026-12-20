@@ -110,43 +110,50 @@ Set permanently at User scope:
 |---|---|---|---|---|
 | `nightshift_n8n` | Docker Compose | `127.0.0.1:5678` | `http://localhost:5678` | `GET http://127.0.0.1:5678/healthz` |
 | `nightshift_crawl4ai` | Docker Compose | `127.0.0.1:11235` | `http://nightshift_crawl4ai:11235` | `GET http://127.0.0.1:11235/health` |
-| `deploy_runner.py` | Windows `.venv` | `0.0.0.0:9000` | `http://host.docker.internal:9000` | `GET http://127.0.0.1:9000/health` |
-| Ollama | Windows Native | `0.0.0.0:11434` | `http://host.docker.internal:11434` | `GET http://127.0.0.1:11434/` |
-| Deployed Prototypes | Ephemeral Docker | `PC_TAILSCALE_IP:8100-8199` | n/a | `GET http://<PC_TAILSCALE_IP>:<port>` |
+| `nightshift_qdrant` | Docker Compose | `127.0.0.1:6333-6334` | `http://nightshift_qdrant:6333` | `GET http://127.0.0.1:6333/healthz` |
+| `nightshift_speaches` | Docker Compose (CPU-only) | `127.0.0.1:8001` | `http://nightshift_speaches:8000` | `GET http://127.0.0.1:8001/v1/models` |
+| `deploy_runner.py` | Windows `.venv` | `0.0.0.0:9000` (`X-NightShift-Token`) | `http://host.docker.internal:9000` | `GET http://127.0.0.1:9000/health` |
+| Ollama | Windows Native (CUDA0) | `0.0.0.0:11434` | `http://host.docker.internal:11434` | `GET http://127.0.0.1:11434/` |
+| Deployed Prototypes | Ephemeral Docker | `127.0.0.1:8100-8199` + Tailscale TCP Serve / optional Funnel TTL | n/a | `GET http://<PC_TAILSCALE_IP>:<port>` |
 | Tailscale Serve (n8n UI) | Tailscale Daemon | Tailnet HTTPS `:5678` | Proxies to `127.0.0.1:5678` | `tailscale serve status` |
 
 ---
 
-## 6. n8n Workflow Catalog
+## 6. n8n Workflow Catalog (All 10 Workflows)
 
-All 4 workflows live as JSON files in `C:\NightShift\infra\workflows\` and are imported into `nightshift_n8n` with fixed IDs so the Orchestrator links directly to the 3 worker workflows:
+All 10 workflows live as JSON templates in `C:\NightShift\infra\workflows\` and are imported into `nightshift_n8n` with fixed IDs so the Orchestrator links cleanly to every sub-workflow:
 
 | Workflow ID | File | Purpose | Model / API Used |
 |---|---|---|---|
-| `NS124Orch0000001` | `01_orchestrator.json` | **J.A.R.V.I.S. Orchestrator:** Polls Telegram every **5 seconds** via local `/telegram/poll` (zero public exposure), shows a live elapsed-seconds progress counter & typing indicator (`/telegram/progress/*`), loads shared `WORK_MEMORY.md` graph context, answers questions as Jarvis or routes to workers, records parent leaf, sends HTML-safe reply with `⏱️ Xs` runtime | `qwen3.8:27b` (`think: false`), Deploy Runner `:9000`, Telegram API |
-| `NS124Build000002` | `02_builder.json` | Reads shared memory context, generates runnable web prototype JSON, calls `POST /deploy`, and writes a child `root/builder/<slug>` leaflet into `WORK_MEMORY.md` | `qwen3-coder:30b`, `http://host.docker.internal:9000/deploy`, `/memory/leaf` |
-| `NS124Schol000003` | `03_scholar.json` | Queries top 5 cited academic papers from OpenAlex, rebuilds abstracts, synthesizes a Jarvis brief, and writes a child `root/scholar/<topic>` leaflet into `WORK_MEMORY.md` | `https://api.openalex.org/works`, `qwen3.8:27b` (`think: false`), `/memory/leaf` |
-| `NS124Scrap000004` | `04_content_scraper.json` | Extracts URL, fetches clean markdown via Crawl4AI (`Authorization: Bearer $env.CRAWL4AI_API_TOKEN`), summarizes as Jarvis, and writes a child `root/scraper/<domain>` leaflet into `WORK_MEMORY.md` | `http://nightshift_crawl4ai:11235/md`, `qwen3.8:27b` (`think: false`), `/memory/leaf` |
-| `NS124Link0000005` | `05_linkedin.json` | **2-Step LinkedIn Post Automation:** Drafts/revises posts into `root/linkedin/draft` (`pending_confirmation`) without publishing; publishes to your LinkedIn profile ONLY after explicit Telegram confirmation, recording `root/linkedin/published` | `qwen3.8:27b` (`think: false`), LinkedIn OAuth2 (`<YOUR_LINKEDIN_CRED_ID>`), `/memory/graph`, `/memory/leaf` |
-| `NS124Rss00000006` | `06_rss_feed.json` | **RSS Feed Monitor:** Reads your Google Alerts Reddit (r/SaaS, r/webdev, r/Entrepreneur) feed on demand via Jarvis (`/rss`) AND automatically daily at 12:00 PM; summarizes topics with `qwen3.8:27b` and writes a `root/rss/google-alerts` leaflet into `WORK_MEMORY.md` | Google Alerts Atom/RSS, `qwen3.8:27b` (`think: false`), `/memory/leaf`, Telegram API |
+| `NS124Orch0000001` | `01_orchestrator.json` | **Ustaad Orchestrator:** 5-second private Telegram polling, Text/Voice/Photo branching, human-friendly progress counter, Markdown-to-HTML formatting, per-request + total token counter, lean `qwen3.5:9b` router + AI Agent with Qdrant `retrieve-as-tool`, `/help`, `/health`, `/share`, `/unshare` | `qwen3.5:9b`, `gemma4:e4b` (Vision), Speaches (Voice), Qdrant (`nomic-embed-text`), Deploy Runner `:9000` |
+| `NS124Build000002` | `02_builder.json` | Generates runnable web prototype JSON, calls `POST /deploy` (`X-NightShift-Token`), writes `root/builder/<slug>` leaflet into `WORK_MEMORY.md` | `qwen3-coder:30b`, `POST /deploy`, `/memory/leaf` |
+| `NS124Schol000003` | `03_scholar.json` | Queries top **15** cited papers from OpenAlex, rebuilds abstracts, synthesizes a brief, writes `WORK_MEMORY.md` + indexes all 15 into Qdrant | OpenAlex API, `qwen3.8:27b`, `Memory_Ingest` |
+| `NS124Scrap000004` | `04_content_scraper.json` | Fetches clean Markdown via Crawl4AI (`Authorization: Bearer $env.CRAWL4AI_API_TOKEN`), summarizes, writes `WORK_MEMORY.md` + Qdrant | `http://nightshift_crawl4ai:11235/md`, `qwen3.8:27b`, `Memory_Ingest` |
+| `NS124Link0000005` | `05_linkedin.json` | **2-Step Safe LinkedIn Posting:** Drafts/revises into `root/linkedin/draft` (`pending_confirmation`) without publishing; publishes ONLY after explicit `/post` confirmation | `gemma4:e4b`, LinkedIn OAuth2, `Memory_Ingest` |
+| `NS124Rss00000006` | `06_rss_feed.json` | **RSS Flywheel:** Scans 20 feed items daily at 12 PM or on demand (`/rss` full flywheel or `/rss_only` headlines); full flywheel chains `qwen3.5:9b` triage -> `Content_Scraper` -> `gemma4:e4b` Prototype Pitch + pending LinkedIn Hook -> Qdrant | RSS Feed, `qwen3.5:9b`, `Content_Scraper`, `gemma4:e4b`, `Memory_Ingest` |
+| `NS124MemI0000007` | `Memory_Ingest.json` | Reusable Qdrant ingestion sub-workflow (`Recursive Character Text Splitter` 1000/150 -> `nomic-embed-text` -> Qdrant `nightshift_memory`) | `nomic-embed-text`, Qdrant `:6333` |
+| `NS124Web00000008` | `08_web_gemini.json` | Live internet search via configurable Gemini model (`gemini_web_model` + automatic fallback) with Google Search Grounding, or free live Google News RSS + Wikipedia | `POST /web/search`, `qwen3.5:9b`, `Memory_Ingest` |
+| `NS124Impr0000009` | `09_self_improve.json` | `/improve` edits `jarvis_config.json` and/or live n8n workflows with auto-backups, live republish & safe Git auto-snapshots; `/rollback` undoes changes | `qwen3.5:9b`, `/config/jarvis/*`, `/workflows/*` |
+| `NS124Audit000010` | `10_site_audit.json` | **Website Tech Stack Auditor (`/audit <url>`):** Inspects real HTTP headers, HTML/DOM, hosting, frameworks, styling, animations, fonts/analytics + Crawl4AI layout -> teardown & `/build` replication blueprint -> Qdrant | `POST /web/audit`, Crawl4AI, `qwen3.5:9b`, `Memory_Ingest` |
 
-**Shared Runner API Endpoints (`http://host.docker.internal:9000`):**
-- `POST /deploy`, `POST /stop`, `GET /list`, `GET /health` — Ephemeral prototype container management
-- `POST /memory/leaf`, `GET /memory/graph`, `GET /memory/context` — Thread-safe shared graph memory backed directly by `C:\NightShift\docs\WORK_MEMORY.md`
-- `GET /telegram/poll` — Zero-exposure local Telegram `getUpdates` poller with persistent offset tracking (`C:\NightShift\runner\telegram_state.json`)
-- `POST /telegram/progress/start`, `POST /telegram/progress/update`, `POST /telegram/progress/stop` — Live Telegram typing indicator + single self-editing elapsed-seconds status counter (`0s → 5s → 10s...`)
+**Token-Protected Runner API Endpoints (`http://host.docker.internal:9000`, `X-NightShift-Token` required on all routes except `GET /health`):**
+- `POST /deploy`, `POST /stop`, `GET /list`, `GET /health` - Ephemeral Docker prototype management (private Tailscale TCP Serve)
+- `POST /share`, `POST /unshare` - Auto-expiring public Tailscale Funnel HTTPS sharing (default 120m TTL + 5-minute background watchdog)
+- `GET /system/health` - Comprehensive watchdog (Ollama/GPU VRAM, Qdrant 1 GB cap, all 4 core containers, active prototypes & open Funnel TTLs)
+- `POST /memory/leaf`, `GET /memory/graph`, `GET /memory/context`, `GET /memory/stats`, `POST /memory/prune` - Shared graph memory + Qdrant 1 GB auto-pruner
+- `GET /telegram/poll`, `POST /telegram/progress/start|update|stop` - Zero-exposure 5s Telegram poller, live progress updates & automatic `/` command menu sync (`setMyCommands`)
+- `POST /metrics/tokens`, `GET /metrics/tokens` - Persistent per-request & cumulative token counter
+- `POST /web/search`, `POST /web/audit` - Live Gemini grounded web search (with fallback) & SSRF-safe website tech-stack inspector
+- `GET/POST /config/jarvis/*`, `GET /workflows/summary`, `POST /workflows/patch`, `POST /workflows/rollback` - Safe self-improvement with backups & allowlisted Git auto-snapshots
 
-**Supported Telegram Commands (in Orchestrator):**
-- `/build <idea>` — Builds and deploys a prototype container, returns Tailscale URL
-- `/scholar <topic>` — Searches OpenAlex and summarizes top papers
-- `/scrape <url> [question]` — Scrapes a web page with Crawl4AI and summarizes it
-- `/rss` (or `/feed`, `/alerts`) — Checks your Google Alerts Reddit SaaS/webdev/Entrepreneur RSS feed and summarizes fresh topics
-- `/linkedin <idea or edits>` (or `/draft <idea>`) — Drafts or revises a LinkedIn post and sends a preview for approval (never posts yet)
-- `/post` (or `/confirm`, `/publish`, or *"yes, post it"*) — Publishes the latest pending LinkedIn draft to your profile
-- `/list` — Lists currently running prototype apps and their ports/URLs
-- `/stop <project_name or port>` — Stops and removes a running prototype container
-- `/memory` (or `/history`, `/status`) — Asks Jarvis to summarize recent graph leaflets and active apps
-- *Natural language (no slash command)* — Jarvis (`qwen3.8:27b`) answers directly from `WORK_MEMORY.md` or routes automatically to the right worker.
+**Supported Telegram Commands (also available via the native `/` Menu button & `/help`):**
+- `/help` - Grouped shortcut cheat sheet
+- `/web <question>` (or `/gemini`) - Live internet search with Gemini grounding
+- `/build <idea>`, `/list`, `/share <app>`, `/unshare <app>`, `/stop <app>` - Prototype lifecycle & 2-hour public sharing
+- `/scholar <topic>`, `/scrape <url>`, `/audit <url>` - Research, web scraping & website tech-stack auditing
+- `/rss` (full flywheel) or `/rss_only` (headlines only) - RSS feed monitoring
+- `/linkedin <topic or edits>`, `/post` - Safe 2-step LinkedIn drafting & publishing
+- `/health`, `/memory`, `/improve <change>`, `/rollback` - System watchdog, memory recap & self-improvement
 
 ---
 

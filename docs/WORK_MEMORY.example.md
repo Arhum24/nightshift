@@ -14,8 +14,9 @@ Copy this file to `docs/WORK_MEMORY.md` (gitignored so your personal chat memory
 | `nightshift_crawl4ai` | Running | `127.0.0.1:11235` (Bearer token gated) |
 | `nightshift_qdrant` | Running | `127.0.0.1:6333-6334` (`nightshift_memory`, 768-dim Cosine, 1 GB cap) |
 | `nightshift_speaches` | Running | `127.0.0.1:8001->8000` (CPU-only `Systran/faster-whisper-small`) |
-| `deploy_runner.py` | Running | `0.0.0.0:9000` (`X-NightShift-Token` middleware enabled) |
-| Ollama | Running | Local CUDA (`OLLAMA_HOST=0.0.0.0`, `CUDA_MODULE_LOADING=EAGER`, `OLLAMA_KV_CACHE_TYPE=q8_0`) |
+| `deploy_runner.py` | Running | `0.0.0.0:9000` (`X-NightShift-Token` middleware, auto-expiring Funnels, `/system/health`, `/web/audit`, token counter, safe Git auto-snapshots) |
+| Ollama | Running | Local CUDA (`OLLAMA_HOST=0.0.0.0`, `CUDA_MODULE_LOADING=EAGER`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_CONTEXT_LENGTH=32768`) |
+| n8n Workflows | 10 Active | `01_orchestrator` through `10_site_audit` + `Memory_Ingest` |
 
 ---
 
