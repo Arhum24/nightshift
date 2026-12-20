@@ -35,6 +35,11 @@ Open-source local models have a fixed training cutoff. Whenever you need up-to-d
 - Or: `/gemini compare the top baby color-learning apps on the App Store`
 - NightShift calls the configured Gemini model (`gemini_web_model` in `docs/jarvis_config.json`, with automatic fallback if a model deprecates) using live **Google Search Grounding** and cites real source links. If Gemini is unavailable, it falls back automatically to live Google News RSS + Wikipedia.
 
+### 5. Website Tech-Stack & Architecture Audit (`/audit <url>`)
+Want to see how a cool portfolio, resume site, or SaaS landing page was built so you can learn from or replicate it?
+- Send: `/audit https://astro.build` (or `/audit stripe.com`)
+- NightShift inspects real HTTP headers, HTML DOM, script/CSS bundles, hosting/CDN, frameworks, UI/animation libraries, security headers, and rendered layout via Crawl4AI, then gives you a clear tech breakdown + step-by-step replication guide + a ready-to-use `/build` prompt — and indexes it into Qdrant so you can reference it later!
+
 ---
 
 ## Reading the Progress Indicator & Reply Footer

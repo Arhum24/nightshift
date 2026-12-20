@@ -140,7 +140,7 @@
         340
       ],
       "parameters": {
-        "jsCode": "const norm = $('Normalize Unified Input').item?.json || $('Normalize Unified Input').first().json;\nconst mem = $('Load Shared Memory').item?.json || $('Load Shared Memory').first()?.json || {};\nconst routerPromptTokens = Number($json?.prompt_eval_count || 0);\nconst routerCompletionTokens = Number($json?.eval_count || 0);\nconst rawContent = ($json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nlet parsed = {};\nif (rawContent && !$json?.error) {\n  try {\n    parsed = JSON.parse(rawContent.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim());\n  } catch (e) {\n    parsed = { route: norm.explicit_route || 'chat', query: norm.query, url: norm.url };\n  }\n} else {\n  parsed = { route: norm.explicit_route || 'chat', query: norm.query, url: norm.url };\n}\nconst allowed = new Set(['builder', 'scholar', 'scraper', 'rss', 'rss_only', 'linkedin_draft', 'linkedin_publish', 'web', 'improve', 'rollback', 'list', 'stop', 'share', 'unshare', 'health', 'help', 'chat']);\nlet route = norm.explicit_route || String(parsed.route || 'chat').toLowerCase().trim();\nif (!allowed.has(route)) route = 'chat';\nconst target = String(parsed.target || norm.query || '').trim();\nconst isPort = /^\\d{4}$/.test(target);\nconst action = route === 'linkedin_publish' ? 'publish' : (route === 'linkedin_draft' ? 'draft' : (route === 'rollback' ? 'rollback' : (route === 'improve' ? 'improve' : '')));\nconst rssMode = route === 'rss_only' ? 'triage_only' : 'flywheel';\nconst stageLabels = {\n  builder: 'Writing code and spinning up your prototype app',\n  scholar: 'Digging through research papers and pulling the best insights',\n  scraper: 'Reading that webpage and pulling the key takeaways',\n  rss: 'Scanning your RSS feeds, reading the top story, and cooking a pitch',\n  rss_only: 'Grabbing the latest headlines from your RSS feeds',\n  linkedin_draft: 'Drafting a fresh LinkedIn post for your review',\n  linkedin_publish: 'Publishing your approved post to LinkedIn',\n  web: 'Searching the live web for the latest info',\n  improve: 'Applying your upgrade and saving a backup',\n  rollback: 'Rolling back to your previous backup',\n  list: 'Checking which prototype apps are running',\n  health: 'Checking your PC, GPU, memory, and containers',\n  help: 'Pulling up your command list',\n  stop: 'Shutting down your prototype container',\n  share: 'Opening a temporary shareable link for your prototype',\n  unshare: 'Closing the public link and locking it back to private',\n  chat: 'Thinking through your question, hang tight'\n};\nreturn [{\n  json: {\n    chat_id: norm.chat_id, username: norm.username, message_type: norm.message_type, user_text: norm.user_text,\n    route, action, rss_mode: rssMode, stage_label: stageLabels[route] || 'Working on it, hang tight', progress_id: norm.progress_id,\n    query: String(parsed.query || norm.query || norm.user_text).trim(),\n    url: String(parsed.url || norm.url || '').trim(),\n    stop_port: isPort ? Number(target) : null, stop_project: isPort ? null : target,\n    reply: String(parsed.reply || '').trim(),\n    persona_prompt: String(mem.jarvis_persona_prompt || ''),\n    router_prompt_tokens: routerPromptTokens,\n    router_completion_tokens: routerCompletionTokens,\n    memory_context: String(mem.context_text || '')\n  }\n}];"
+        "jsCode": "const norm = $('Normalize Unified Input').item?.json || $('Normalize Unified Input').first().json;\nconst mem = $('Load Shared Memory').item?.json || $('Load Shared Memory').first()?.json || {};\nconst routerPromptTokens = Number($json?.prompt_eval_count || 0);\nconst routerCompletionTokens = Number($json?.eval_count || 0);\nconst rawContent = ($json?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nlet parsed = {};\nif (rawContent && !$json?.error) {\n  try {\n    parsed = JSON.parse(rawContent.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim());\n  } catch (e) {\n    parsed = { route: norm.explicit_route || 'chat', query: norm.query, url: norm.url };\n  }\n} else {\n  parsed = { route: norm.explicit_route || 'chat', query: norm.query, url: norm.url };\n}\nconst allowed = new Set(['builder', 'scholar', 'scraper', 'audit', 'rss', 'rss_only', 'linkedin_draft', 'linkedin_publish', 'web', 'improve', 'rollback', 'list', 'stop', 'share', 'unshare', 'health', 'help', 'chat']);\nlet route = norm.explicit_route || String(parsed.route || 'chat').toLowerCase().trim();\nif (!allowed.has(route)) route = 'chat';\nconst target = String(parsed.target || norm.query || '').trim();\nconst isPort = /^\\d{4}$/.test(target);\nconst action = route === 'linkedin_publish' ? 'publish' : (route === 'linkedin_draft' ? 'draft' : (route === 'rollback' ? 'rollback' : (route === 'improve' ? 'improve' : '')));\nconst rssMode = route === 'rss_only' ? 'triage_only' : 'flywheel';\nconst stageLabels = {\n  builder: 'Writing code and spinning up your prototype app',\n  scholar: 'Digging through research papers and pulling the best insights',\n  scraper: 'Reading that webpage and pulling the key takeaways',\n  audit: 'Inspecting that website\\'s tech stack, headers, and layout blueprint',\n  rss: 'Scanning your RSS feeds, reading the top story, and cooking a pitch',\n  rss_only: 'Grabbing the latest headlines from your RSS feeds',\n  linkedin_draft: 'Drafting a fresh LinkedIn post for your review',\n  linkedin_publish: 'Publishing your approved post to LinkedIn',\n  web: 'Searching the live web for the latest info',\n  improve: 'Applying your upgrade and saving a backup',\n  rollback: 'Rolling back to your previous backup',\n  list: 'Checking which prototype apps are running',\n  health: 'Checking your PC, GPU, memory, and containers',\n  help: 'Pulling up your command list',\n  stop: 'Shutting down your prototype container',\n  share: 'Opening a temporary shareable link for your prototype',\n  unshare: 'Closing the public link and locking it back to private',\n  chat: 'Thinking through your question, hang tight'\n};\nreturn [{\n  json: {\n    chat_id: norm.chat_id, username: norm.username, message_type: norm.message_type, user_text: norm.user_text,\n    route, action, rss_mode: rssMode, stage_label: stageLabels[route] || 'Working on it, hang tight', progress_id: norm.progress_id,\n    query: String(parsed.query || norm.query || norm.user_text).trim(),\n    url: String(parsed.url || norm.url || '').trim(),\n    stop_port: isPort ? Number(target) : null, stop_project: isPort ? null : target,\n    reply: String(parsed.reply || '').trim(),\n    persona_prompt: String(mem.jarvis_persona_prompt || ''),\n    router_prompt_tokens: routerPromptTokens,\n    router_completion_tokens: routerCompletionTokens,\n    memory_context: String(mem.context_text || '')\n  }\n}];"
       }
     },
     {
@@ -542,6 +542,28 @@
                   {
                     "leftValue": "={{ $json.route }}",
                     "rightValue": "help",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "audit",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "audit",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -1199,7 +1221,7 @@
         340
       ],
       "parameters": {
-        "jsCode": "const msg = $('Unpack New Messages').item?.json || $('Unpack New Messages').first().json;\nconst prog = $('Start Progress Indicator').item?.json || $('Start Progress Indicator').first()?.json || {};\nconst mType = msg.message_type || 'text';\nlet text = msg.raw_text || '';\nif (mType === 'voice') {\n  text = String($json?.text || '').trim() || '(empty voice note)';\n} else if (mType === 'photo') {\n  const vText = String($('Prep Vision Qdrant Ingest').first()?.json?._vision_text || '').trim();\n  text = msg.raw_text ? `${msg.raw_text}\\n\\n[Visual Analysis from gemma4:e4b]:\\n${vText}` : `Analyze and summarize this photo I just sent.\\n\\n[Visual Analysis from gemma4:e4b]:\\n${vText}`;\n}\nlet explicitRoute = '';\nlet cleanQuery = text;\nif (/^\\/(build|proto|app)\\b/i.test(text)) { explicitRoute = 'builder'; cleanQuery = text.replace(/^\\/(build|proto|app)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(scholar|paper|research)\\b/i.test(text)) { explicitRoute = 'scholar'; cleanQuery = text.replace(/^\\/(scholar|paper|research)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(scrape|crawl|read)\\b/i.test(text)) { explicitRoute = 'scraper'; cleanQuery = text.replace(/^\\/(scrape|crawl|read)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rss-only|rss_only|headlines)\\b/i.test(text)) { explicitRoute = 'rss_only'; cleanQuery = text.replace(/^\\/(rss-only|rss_only|headlines)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rss|feed|alerts)\\b/i.test(text)) { explicitRoute = 'rss'; cleanQuery = text.replace(/^\\/(rss|feed|alerts)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(linkedin|draft)\\b/i.test(text)) { explicitRoute = 'linkedin_draft'; cleanQuery = text.replace(/^\\/(linkedin|draft)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(post|confirm|publish)\\b/i.test(text)) { explicitRoute = 'linkedin_publish'; cleanQuery = text.replace(/^\\/(post|confirm|publish)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(web|gemini|search|google)\\b/i.test(text)) { explicitRoute = 'web'; cleanQuery = text.replace(/^\\/(web|gemini|search|google)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(improve|upgrade|tune)\\b/i.test(text)) { explicitRoute = 'improve'; cleanQuery = text.replace(/^\\/(improve|upgrade|tune)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rollback|undo)\\b/i.test(text)) { explicitRoute = 'rollback'; cleanQuery = ''; }\nelse if (/^\\/(help|commands|menu)\\b/i.test(text)) { explicitRoute = 'help'; cleanQuery = ''; }\nelse if (/^\\/(health|syshealth|watchdog)\\b/i.test(text)) { explicitRoute = 'health'; cleanQuery = ''; }\nelse if (/^\\/(list|apps|ports)\\b/i.test(text)) { explicitRoute = 'list'; cleanQuery = ''; }\nelse if (/^\\/share\\b/i.test(text)) { explicitRoute = 'share'; cleanQuery = text.replace(/^\\/share\\b\\s*/i, '').trim(); }\nelse if (/^\\/(unshare|private)\\b/i.test(text)) { explicitRoute = 'unshare'; cleanQuery = text.replace(/^\\/(unshare|private)\\b\\s*/i, '').trim(); }\nelse if (/^\\/stop\\b/i.test(text)) { explicitRoute = 'stop'; cleanQuery = text.replace(/^\\/stop\\b\\s*/i, '').trim(); }\nelse if (/^\\/(memory|history|status)\\b/i.test(text)) { explicitRoute = 'chat'; cleanQuery = text.replace(/^\\/(memory|history|status)\\b\\s*/i, '').trim() || 'Summarize our recent NightShift memory graph, Qdrant storage stats, and active prototypes.'; }\nconst urlMatch = text.match(/https?:\\/\\/[^\\s]+/i);\nreturn [{ json: { chat_id: msg.chat_id, username: msg.username, message_type: mType, progress_id: String(prog.progress_id || ''), user_text: text, explicit_route: explicitRoute, query: cleanQuery || text, url: urlMatch ? urlMatch[0] : '' } }];"
+        "jsCode": "const msg = $('Unpack New Messages').item?.json || $('Unpack New Messages').first().json;\nconst prog = $('Start Progress Indicator').item?.json || $('Start Progress Indicator').first()?.json || {};\nconst mType = msg.message_type || 'text';\nlet text = msg.raw_text || '';\nif (mType === 'voice') {\n  text = String($json?.text || '').trim() || '(empty voice note)';\n} else if (mType === 'photo') {\n  const vText = String($('Prep Vision Qdrant Ingest').first()?.json?._vision_text || '').trim();\n  text = msg.raw_text ? `${msg.raw_text}\\n\\n[Visual Analysis from gemma4:e4b]:\\n${vText}` : `Analyze and summarize this photo I just sent.\\n\\n[Visual Analysis from gemma4:e4b]:\\n${vText}`;\n}\nlet explicitRoute = '';\nlet cleanQuery = text;\nif (/^\\/(build|proto|app)\\b/i.test(text)) { explicitRoute = 'builder'; cleanQuery = text.replace(/^\\/(build|proto|app)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(scholar|paper|research)\\b/i.test(text)) { explicitRoute = 'scholar'; cleanQuery = text.replace(/^\\/(scholar|paper|research)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(audit|inspect|stack|techstack)\\b/i.test(text)) { explicitRoute = 'audit'; cleanQuery = text.replace(/^\\/(audit|inspect|stack|techstack)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(scrape|crawl|read)\\b/i.test(text)) { explicitRoute = 'scraper'; cleanQuery = text.replace(/^\\/(scrape|crawl|read)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rss-only|rss_only|headlines)\\b/i.test(text)) { explicitRoute = 'rss_only'; cleanQuery = text.replace(/^\\/(rss-only|rss_only|headlines)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rss|feed|alerts)\\b/i.test(text)) { explicitRoute = 'rss'; cleanQuery = text.replace(/^\\/(rss|feed|alerts)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(linkedin|draft)\\b/i.test(text)) { explicitRoute = 'linkedin_draft'; cleanQuery = text.replace(/^\\/(linkedin|draft)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(post|confirm|publish)\\b/i.test(text)) { explicitRoute = 'linkedin_publish'; cleanQuery = text.replace(/^\\/(post|confirm|publish)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(web|gemini|search|google)\\b/i.test(text)) { explicitRoute = 'web'; cleanQuery = text.replace(/^\\/(web|gemini|search|google)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(improve|upgrade|tune)\\b/i.test(text)) { explicitRoute = 'improve'; cleanQuery = text.replace(/^\\/(improve|upgrade|tune)\\b\\s*/i, '').trim(); }\nelse if (/^\\/(rollback|undo)\\b/i.test(text)) { explicitRoute = 'rollback'; cleanQuery = ''; }\nelse if (/^\\/(help|commands|menu)\\b/i.test(text)) { explicitRoute = 'help'; cleanQuery = ''; }\nelse if (/^\\/(health|syshealth|watchdog)\\b/i.test(text)) { explicitRoute = 'health'; cleanQuery = ''; }\nelse if (/^\\/(list|apps|ports)\\b/i.test(text)) { explicitRoute = 'list'; cleanQuery = ''; }\nelse if (/^\\/share\\b/i.test(text)) { explicitRoute = 'share'; cleanQuery = text.replace(/^\\/share\\b\\s*/i, '').trim(); }\nelse if (/^\\/(unshare|private)\\b/i.test(text)) { explicitRoute = 'unshare'; cleanQuery = text.replace(/^\\/(unshare|private)\\b\\s*/i, '').trim(); }\nelse if (/^\\/stop\\b/i.test(text)) { explicitRoute = 'stop'; cleanQuery = text.replace(/^\\/stop\\b\\s*/i, '').trim(); }\nelse if (/^\\/(memory|history|status)\\b/i.test(text)) { explicitRoute = 'chat'; cleanQuery = text.replace(/^\\/(memory|history|status)\\b\\s*/i, '').trim() || 'Summarize our recent NightShift memory graph, Qdrant storage stats, and active prototypes.'; }\nconst urlMatch = text.match(/https?:\\/\\/[^\\s]+/i);\nreturn [{ json: { chat_id: msg.chat_id, username: msg.username, message_type: mType, progress_id: String(prog.progress_id || ''), user_text: text, explicit_route: explicitRoute, query: cleanQuery || text, url: urlMatch ? urlMatch[0] : '' } }];"
       }
     },
     {
@@ -1513,7 +1535,28 @@
         1980
       ],
       "parameters": {
-        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst reply = [\n  `**Assalam-o-Alaikum jani! Here are all your NightShift shortcuts** (you can also tap the \\`/\\` Menu button next to the chat box):`,\n  `**Chat, Voice & Photos**\\n- Just type normally, send a **voice note**, or send a **photo** - Ustaad searches your memory automatically.\\n- \\`/web <question>\\` (or \\`/gemini\\`) - Live internet search with Gemini\\n- \\`/memory\\` - Recap recent memory & history`,\n  `**Prototype Builder**\\n- \\`/build <idea>\\` - Build & launch a live web app\\n- \\`/list\\` - See running apps\\n- \\`/share <app>\\` - Open a 2-hour public HTTPS link for family/friends\\n- \\`/unshare <app>\\` - Close public link (back to private)\\n- \\`/stop <app>\\` - Shut down a running app`,\n  `**Research, RSS & LinkedIn**\\n- \\`/rss\\` - Full Flywheel (scan + scrape top pick + pitch + LinkedIn hook)\\n- \\`/rss_only\\` - Quick RSS headlines only\\n- \\`/scholar <topic>\\` - Search & index 15 academic papers\\n- \\`/scrape <url>\\` - Scrape & summarize any webpage\\n- \\`/linkedin <topic or edits>\\` - Draft or edit a LinkedIn post (preview first)\\n- \\`/post\\` - Confirm & publish your pending LinkedIn draft`,\n  `**System & Self-Improvement**\\n- \\`/health\\` - Live GPU, Qdrant, containers & Funnel status card\\n- \\`/improve <change>\\` - Edit Ustaad's style or n8n workflows safely\\n- \\`/rollback\\` - Undo the last self-improvement\\n- \\`/help\\` - Show this menu anytime`\n].join('\\n\\n');\nreturn [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply } }];"
+        "jsCode": "const ctx = $('Attach Parent Leaf').item?.json || $('Attach Parent Leaf').first().json;\nconst reply = [\n  `**Assalam-o-Alaikum jani! Here are all your NightShift shortcuts** (you can also tap the \\`/\\` Menu button next to the chat box):`,\n  `**Chat, Voice & Photos**\\n- Just type normally, send a **voice note**, or send a **photo** - Ustaad searches your memory automatically.\\n- \\`/web <question>\\` (or \\`/gemini\\`) - Live internet search with Gemini\\n- \\`/memory\\` - Recap recent memory & history`,\n  `**Prototype Builder**\\n- \\`/build <idea>\\` - Build & launch a live web app\\n- \\`/list\\` - See running apps\\n- \\`/share <app>\\` - Open a 2-hour public HTTPS link for family/friends\\n- \\`/unshare <app>\\` - Close public link (back to private)\\n- \\`/stop <app>\\` - Shut down a running app`,\n  `**Research, RSS & LinkedIn**\\n- \\`/rss\\` - Full Flywheel (scan + scrape top pick + pitch + LinkedIn hook)\\n- \\`/rss_only\\` - Quick RSS headlines only\\n- \\`/scholar <topic>\\` - Search & index 15 academic papers\\n- \\`/scrape <url>\\` - Scrape & summarize any webpage\\n- \\`/audit <url>\\` - Inspect a website\\'s tech stack, design & how to replicate it\\n- \\`/linkedin <topic or edits>\\` - Draft or edit a LinkedIn post (preview first)\\n- \\`/post\\` - Confirm & publish your pending LinkedIn draft`,\n  `**System & Self-Improvement**\\n- \\`/health\\` - Live GPU, Qdrant, containers & Funnel status card\\n- \\`/improve <change>\\` - Edit Ustaad's style or n8n workflows safely\\n- \\`/rollback\\` - Undo the last self-improvement\\n- \\`/help\\` - Show this menu anytime`\n].join('\\n\\n');\nreturn [{ json: { chat_id: ctx.chat_id, progress_id: ctx.progress_id, reply } }];"
+      }
+    },
+    {
+      "id": "10000001-0001-4000-8000-000000000055",
+      "name": "Run Site Audit Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4220,
+        2120
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124Audit000010",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
       }
     }
   ],
@@ -1868,6 +1911,13 @@
         ],
         [
           {
+            "node": "Run Site Audit Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Jarvis AI Agent (Qdrant RAG)",
             "type": "main",
             "index": 0
@@ -2206,6 +2256,17 @@
       ]
     },
     "Format Help Menu": {
+      "main": [
+        [
+          {
+            "node": "Capture Reply Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Site Audit Workflow": {
       "main": [
         [
           {

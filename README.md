@@ -83,6 +83,7 @@ All local models run on **native `CUDA0`** (`CUDA_MODULE_LOADING=EAGER`, `OLLAMA
 | `/health` | Runs the full NightShift system health watchdog (Ollama/GPU VRAM, Qdrant 1 GB cap, all 4 core containers, active prototypes & open Funnel TTLs) |
 | `/scholar <topic>` | Pulls 15 OpenAlex papers into Qdrant and returns a concise synthesis |
 | `/scrape <url> [question]` | Deep-scrapes any webpage via Crawl4AI and indexes it into Qdrant |
+| `/audit <url>` | Audits a website's real HTTP headers, tech stack (hosting, framework, styling, animations, fonts/analytics), layout patterns, and gives a ready-to-use `/build` replication blueprint |
 | `/rss` | Full Flywheel: scans 20 RSS items -> scrapes #1 pick -> drafts Prototype Pitch + pending LinkedIn Hook |
 | `/rss-only` | Quick RSS headline scan only (skips scraping & LinkedIn drafting) |
 | `/linkedin <topic or edits>` | Drafts or revises a LinkedIn post using `gemma4:e4b` (never publishes automatically) |

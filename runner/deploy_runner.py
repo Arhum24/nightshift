@@ -572,6 +572,7 @@ _BOT_COMMANDS = [
     {"command": "rss_only", "description": "Quick RSS headlines scan only"},
     {"command": "scholar", "description": "Search & index 15 academic papers"},
     {"command": "scrape", "description": "Scrape & summarize any webpage URL"},
+    {"command": "audit", "description": "Audit a website tech stack & how to replicate it"},
     {"command": "linkedin", "description": "Draft or edit a LinkedIn post (preview first)"},
     {"command": "post", "description": "Confirm & publish your pending LinkedIn draft"},
     {"command": "health", "description": "System health card (GPU, Qdrant, containers)"},
@@ -2093,6 +2094,187 @@ def live_web_or_gemini_search(req: WebSearchRequest) -> Dict[str, Any]:
         "sources": results[:7],
         "gemini_configured": bool(gemini_key),
         "gemini_error": gemini_error,
+    }
+
+
+class SiteAuditRequest(BaseModel):
+    url: str
+
+
+@app.post("/web/audit")
+def audit_website_stack(req: SiteAuditRequest) -> Dict[str, Any]:
+    raw_url = (req.url or "").strip()
+    if not raw_url:
+        raise HTTPException(status_code=400, detail="Provide a website URL to audit.")
+    if not raw_url.startswith(("http://", "https://")):
+        raw_url = "https://" + raw_url
+
+    parsed_in = urllib.parse.urlparse(raw_url)
+    host = (parsed_in.hostname or "").lower()
+    if not host or host in {"localhost", "127.0.0.1", "0.0.0.0"} or host.startswith(("10.", "192.168.", "172.16.", "172.17.", "172.18.", "172.19.", "172.2", "172.30.", "172.31.", "169.254.")):
+        raise HTTPException(status_code=400, detail="Refusing to audit local or private-network addresses.")
+
+    t0 = time.time()
+    try:
+        http_req = urllib.request.Request(
+            raw_url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+        )
+        with urllib.request.urlopen(http_req, timeout=20) as resp:
+            status_code = resp.status
+            final_url = resp.geturl()
+            hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            html_bytes = resp.read(524288)
+    except urllib.error.HTTPError as exc:
+        status_code = exc.code
+        final_url = raw_url
+        hdrs = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
+        html_bytes = exc.read(262144) if hasattr(exc, "read") else b""
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch website: {exc}") from exc
+
+    load_ms = int(round((time.time() - t0) * 1000))
+    html_txt = html_bytes.decode("utf-8", errors="replace")
+    html_low = html_txt.lower()
+    hdr_blob = " ".join(f"{k}:{v}" for k, v in hdrs.items()).lower()
+
+    def _detect(rules: List[tuple[str, str, str]]) -> List[str]:
+        found: List[str] = []
+        for label, target, pattern in rules:
+            hay = hdr_blob if target == "hdr" else (html_low if target == "html" else hdr_blob + " " + html_low)
+            if re.search(pattern, hay, flags=re.IGNORECASE):
+                if label not in found:
+                    found.append(label)
+        return found
+
+    hosting_cdn = _detect([
+        ("Vercel", "both", r"x-vercel-id|server:vercel|vercel\.app|/_vercel/"),
+        ("Netlify", "both", r"x-nf-request-id|server:netlify|netlify\.app"),
+        ("Cloudflare", "hdr", r"cf-ray|server:cloudflare"),
+        ("GitHub Pages", "both", r"x-github-request-id|server:github\.com|github\.io"),
+        ("AWS CloudFront / S3", "hdr", r"x-amz-cf-id|cloudfront|amazons3"),
+        ("Fastly CDN", "hdr", r"x-served-by:.*cache-|fastly"),
+        ("Render", "hdr", r"x-render-origin-server|onrender\.com"),
+        ("Fly.io", "hdr", r"fly-request-id"),
+        ("Framer Sites", "both", r"framerusercontent\.com|generator[^>]*framer|__framer"),
+        ("Webflow", "both", r"website-files\.com|generator[^>]*webflow|data-wf-site"),
+        ("Squarespace", "both", r"static1\.squarespace\.com|squarespace"),
+        ("Wix", "both", r"wixstatic\.com|x-wix-request-id"),
+        ("Shopify", "both", r"cdn\.shopify\.com|x-shopify-stage"),
+        ("WordPress", "html", r"/wp-content/|/wp-includes/|generator[^>]*wordpress"),
+        ("Nginx", "hdr", r"server:nginx"),
+    ])
+
+    frameworks = _detect([
+        ("Next.js", "both", r"__next_data__|/_next/static/|x-powered-by:next\.js"),
+        ("Nuxt", "html", r"__nuxt__|/_nuxt/"),
+        ("Astro", "html", r"astro-island|generator[^>]*astro|/_astro/"),
+        ("Svelte / SvelteKit", "html", r"__sveltekit|svelte-"),
+        ("Remix", "html", r"__remixcontext"),
+        ("Gatsby", "html", r"___gatsby|generator[^>]*gatsby"),
+        ("React", "html", r"data-reactroot|react-dom|__react"),
+        ("Vue.js", "html", r"data-v-[0-9a-f]{6,}|__vue"),
+        ("Angular", "html", r"ng-version=|ng-app"),
+        ("Vite", "html", r"/@vite/client|/assets/index-[a-z0-9_-]+\.js"),
+        ("Hugo", "html", r"generator[^>]*hugo"),
+        ("Jekyll", "html", r"generator[^>]*jekyll"),
+        ("Eleventy (11ty)", "html", r"generator[^>]*eleventy"),
+        ("HTMX", "html", r"hx-get=|hx-post=|htmx\.min\.js"),
+        ("Alpine.js", "html", r"x-data=|alpinejs"),
+    ])
+
+    styling_ui = _detect([
+        ("Tailwind CSS", "html", r"tailwindcss|class=\"[^\"]*(?:flex|grid)\s+[^\"]*(?:px-|py-|gap-|rounded-|text-(?:sm|lg|xl|2xl))"),
+        ("Bootstrap", "html", r"bootstrap(?:\.min)?\.css|btn-primary"),
+        ("Material UI (MUI)", "html", r"mui[a-z]+-root|MuiBox"),
+        ("Chakra UI", "html", r"chakra-ui"),
+        ("Radix UI / shadcn", "html", r"data-radix-|data-slot="),
+        ("Font Awesome", "html", r"font-awesome|fontawesome|fa-solid"),
+        ("Lucide Icons", "html", r"lucide-"),
+        ("CSS Custom Properties (Variables)", "html", r"--[a-z0-9-]+:\s*#[0-9a-f]{3,8}|var\(--"),
+    ])
+
+    animation_3d = _detect([
+        ("GSAP", "html", r"gsap(?:\.min)?\.js|scrolltrigger"),
+        ("Framer Motion", "html", r"framer-motion|data-projection-id"),
+        ("Three.js / WebGL", "html", r"three(?:\.min)?\.js|<canvas"),
+        ("Lottie", "html", r"lottie-player|bodymovin"),
+        ("Lenis Smooth Scroll", "html", r"lenis"),
+        ("AOS (Animate on Scroll)", "html", r"data-aos="),
+    ])
+
+    fonts_analytics = _detect([
+        ("Google Fonts", "html", r"fonts\.googleapis\.com|fonts\.gstatic\.com"),
+        ("Adobe Fonts (Typekit)", "html", r"use\.typekit\.net"),
+        ("Google Analytics / GTM", "html", r"googletagmanager\.com|gtag\("),
+        ("Plausible Analytics", "html", r"plausible\.io/js"),
+        ("PostHog", "html", r"posthog\.com|us\.i\.posthog"),
+        ("Vercel Analytics", "html", r"/_vercel/insights|va\.vercel-scripts"),
+        ("Stripe", "html", r"js\.stripe\.com"),
+        ("Supabase", "html", r"supabase\.co"),
+        ("Firebase", "html", r"firebasejs|firebaseapp\.com"),
+        ("Clerk Auth", "html", r"clerk\.accounts|clerk\.browser"),
+    ])
+
+    import html as _html
+
+    title_m = re.search(r"<title[^>]*>(.*?)</title>", html_txt, flags=re.IGNORECASE | re.DOTALL)
+    desc_m = re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']', html_txt, flags=re.IGNORECASE)
+    gen_m = re.search(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']([^"\']+)["\']', html_txt, flags=re.IGNORECASE)
+
+    headings = [
+        _html.unescape(re.sub(r"<[^>]+>", "", h)).strip()
+        for h in re.findall(r"<h[1-3][^>]*>(.*?)</h[1-3]>", html_txt, flags=re.IGNORECASE | re.DOTALL)
+    ]
+    headings = [re.sub(r"\s+", " ", h)[:100] for h in headings if h.strip()][:12]
+
+    scripts = re.findall(r'<script[^>]+src=["\']([^"\']+)["\']', html_txt, flags=re.IGNORECASE)
+    styles = re.findall(r'<link[^>]+rel=["\'][^"\']*stylesheet[^"\']*["\'][^>]+href=["\']([^"\']+)["\']', html_txt, flags=re.IGNORECASE)
+
+    ext_domains = set()
+    for asset in scripts + styles:
+        p_asset = urllib.parse.urlparse(asset)
+        if p_asset.hostname and p_asset.hostname.lower() != host:
+            ext_domains.add(p_asset.hostname.lower())
+
+    security_headers = {
+        "https": final_url.startswith("https://"),
+        "hsts": "strict-transport-security" in hdrs,
+        "csp": "content-security-policy" in hdrs,
+        "x_frame_options": "x-frame-options" in hdrs,
+        "x_content_type_options": "x-content-type-options" in hdrs,
+    }
+
+    return {
+        "status": "ok",
+        "url": raw_url,
+        "final_url": final_url,
+        "domain": urllib.parse.urlparse(final_url).hostname or host,
+        "status_code": status_code,
+        "load_ms": load_ms,
+        "meta": {
+            "title": _html.unescape(re.sub(r"\s+", " ", title_m.group(1)).strip()) if title_m else "",
+            "description": _html.unescape(desc_m.group(1).strip()) if desc_m else "",
+            "generator": _html.unescape(gen_m.group(1).strip()) if gen_m else "",
+        },
+        "server_header": hdrs.get("server", ""),
+        "x_powered_by": hdrs.get("x-powered-by", ""),
+        "hosting_cdn": hosting_cdn,
+        "frameworks": frameworks,
+        "styling_ui": styling_ui,
+        "animation_3d": animation_3d,
+        "fonts_analytics": fonts_analytics,
+        "security_headers": security_headers,
+        "headings": headings,
+        "external_domains": sorted(ext_domains)[:15],
+        "script_count": len(scripts),
+        "stylesheet_count": len(styles),
+        "script_samples": scripts[:8],
+        "stylesheet_samples": styles[:6],
     }
 
 

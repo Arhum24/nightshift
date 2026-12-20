@@ -1,0 +1,334 @@
+{
+  "id": "NS124Audit000010",
+  "name": "NightShift - 10 Website Tech Stack Auditor",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "a0000010-0010-4000-8000-000000000001",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        160,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000002",
+      "name": "Extract Audit URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        380,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const inp = $input.first().json || {};\nconst raw = String(inp.url || inp.query || inp.user_text || '').replace(/^\\/audit\\b\\s*/i, '').trim();\nlet targetUrl = '';\nconst fullMatch = raw.match(/https?:\\/\\/[^\\s]+/i);\nif (fullMatch) {\n  targetUrl = fullMatch[0].replace(/[),.;]+$/, '');\n} else {\n  const domMatch = raw.match(/\\b([a-z0-9-]+(?:\\.[a-z0-9-]+)+(?::\\d+)?(?:\\/[^\\s]*)?)/i);\n  if (domMatch) targetUrl = 'https://' + domMatch[1].replace(/[),.;]+$/, '');\n}\nif (!targetUrl) {\n  targetUrl = 'https://astro.build';\n}\nconst focus = raw.replace(targetUrl, '').replace(targetUrl.replace(/^https?:\\/\\//i, ''), '').trim() || 'Break down the full tech stack, design patterns, and how to replicate it.';\nreturn [{\n  json: {\n    chat_id: String(inp.chat_id || ''),\n    parent_leaf_id: String(inp.parent_leaf_id || 'root'),\n    target_url: targetUrl,\n    focus\n  }\n}];"
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000003",
+      "name": "Inspect Tech Stack (Runner)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        620,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/web/audit",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json.target_url }) }}",
+        "options": {
+          "timeout": 30000,
+          "ignoreResponseCode": true
+        }
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000004",
+      "name": "Scrape Rendered Layout (Crawl4AI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        860,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://nightshift_crawl4ai:11235/md",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CRAWL4AI_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $('Extract Audit URL').first().json.target_url, f: 'fit' }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000005",
+      "name": "Bundle Audit Dossier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const req = $('Extract Audit URL').first().json;\nconst audit = $('Inspect Tech Stack (Runner)').first().json || {};\nconst crawl = $input.first().json || {};\nconst mdExcerpt = String(crawl.markdown || crawl.result?.markdown || '').trim().slice(0, 3500);\nconst domain = String(audit.domain || 'website').replace(/[^a-z0-9.-]+/gi, '-').toLowerCase();\n\nreturn [{\n  json: {\n    chat_id: req.chat_id,\n    parent_leaf_id: req.parent_leaf_id,\n    target_url: audit.final_url || req.target_url,\n    domain,\n    focus: req.focus,\n    audit_json: JSON.stringify(audit, null, 2),\n    rendered_excerpt: mdExcerpt\n  }\n}];"
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000006",
+      "name": "Synthesize Blueprint (qwen3.5:9b)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:9b', stream: false, think: false, options: { temperature: 0.3, repeat_penalty: 1.15, num_predict: 1100 }, messages: [ { role: 'system', content: 'You are Ustaad (Bhai) running the Website Tech Stack Auditor - warm, hype, crisp, simple technical English. Based ONLY on the real audit_json and rendered_excerpt provided (never guess unverified tech), deliver a clean, phone-friendly teardown (under 2800 chars) with **bold** headings, clean bullets, and blank lines between sections: 1) **Tech Stack Detected** (Hosting/CDN, Framework, Styling/UI, Animations/3D, Fonts & Analytics, Load Speed & Security Headers), 2) **What Makes This Site Work** (layout, sections, visual hierarchy), 3) **How to Replicate It Yourself** (3-4 practical steps + a ready-to-paste `/build ...` prompt so the user can spin up an inspired version right now).' }, { role: 'user', content: 'Target URL: ' + $json.target_url + '\\nFocus: ' + $json.focus + '\\n\\nReal Tech Audit JSON:\\n' + $json.audit_json + '\\n\\nRendered Page Excerpt:\\n' + $json.rendered_excerpt } ] }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000007",
+      "name": "Prepare Audit Leaf & Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1620,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Bundle Audit Dossier').first().json;\nconst llm = $input.first().json || {};\nconst raw = String(llm?.message?.content || '').replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();\nconst reply = `**Website Audit:** ${ctx.target_url}\\n\\n${raw || 'Could not synthesize teardown.'}`;\n\nreturn [{\n  json: {\n    chat_id: ctx.chat_id,\n    target_url: ctx.target_url,\n    prompt_tokens: Number(llm?.prompt_eval_count || 0),\n    completion_tokens: Number(llm?.eval_count || 0),\n    reply,\n    leaf_payload: {\n      workflow: 'site_audit',\n      branch: 'root/audit/' + ctx.domain,\n      leaf_type: 'site_audit',\n      parent_id: ctx.parent_leaf_id || 'root',\n      chat_id: ctx.chat_id,\n      title: `Site Audit: ${ctx.domain}`,\n      summary: raw.slice(0, 800),\n      data: { target_url: ctx.target_url, domain: ctx.domain }\n    },\n    qdrant_ingest: {\n      source_agent: 'site_audit',\n      title: `Website Tech Stack Audit: ${ctx.domain}`,\n      url: ctx.target_url,\n      content: reply + '\\n\\n=== Raw Technical Audit ===\\n' + ctx.audit_json,\n      tags: ['site_audit', 'tech_stack', 'webdev', ctx.domain]\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000008",
+      "name": "Record Audit Leaf",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1860,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/memory/leaf",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-NightShift-Token",
+              "value": "={{ $env.RUNNER_INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.leaf_payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000009",
+      "name": "Prep Audit Qdrant Ingest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Prepare Audit Leaf & Reply').first().json;\nconst leaf = $input.first().json || {};\nreturn [{ json: { ...prev.qdrant_ingest, _chat_id: prev.chat_id, _leaf_id: leaf.leaf_id || '', _reply: prev.reply, _prompt_tokens: prev.prompt_tokens, _completion_tokens: prev.completion_tokens } }];"
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000010",
+      "name": "Ingest Audit to Qdrant",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2300,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "NS124MemI0000007",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "a0000010-0010-4000-8000-000000000011",
+      "name": "Return Audit Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const prep = $('Prep Audit Qdrant Ingest').first().json;\nreturn [{ json: { chat_id: prep._chat_id, leaf_id: prep._leaf_id, reply: prep._reply, prompt_tokens: prep._prompt_tokens || 0, completion_tokens: prep._completion_tokens || 0 } }];"
+      }
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Extract Audit URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Audit URL": {
+      "main": [
+        [
+          {
+            "node": "Inspect Tech Stack (Runner)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inspect Tech Stack (Runner)": {
+      "main": [
+        [
+          {
+            "node": "Scrape Rendered Layout (Crawl4AI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Rendered Layout (Crawl4AI)": {
+      "main": [
+        [
+          {
+            "node": "Bundle Audit Dossier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bundle Audit Dossier": {
+      "main": [
+        [
+          {
+            "node": "Synthesize Blueprint (qwen3.5:9b)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthesize Blueprint (qwen3.5:9b)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Audit Leaf & Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Audit Leaf & Reply": {
+      "main": [
+        [
+          {
+            "node": "Record Audit Leaf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Audit Leaf": {
+      "main": [
+        [
+          {
+            "node": "Prep Audit Qdrant Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep Audit Qdrant Ingest": {
+      "main": [
+        [
+          {
+            "node": "Ingest Audit to Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest Audit to Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Return Audit Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {},
+  "tags": []
+}
